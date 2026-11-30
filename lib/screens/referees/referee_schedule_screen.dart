@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
+import 'create_referee_booking.dart';
 import 'referee_booking_summary_screen.dart';
 import 'referee_choose_list_screen.dart';
 import 'widgets/referee_venue_card.dart';
@@ -60,6 +61,9 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
   /// Booked hours — Hourly: 1…6, Per Day: 8 or 10.
   int _hours = 1;
   Timer? _clockTicker;
+  bool _isCreating = false;
+  String? _createdPayload;
+  RefereeBookingDraft? _createdDraft;
 
   @override
   void initState() {
@@ -192,7 +196,8 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
 
   void _selectHours(int h) => setState(() => _hours = h);
 
-  void _continue() {
+  Future<void> _continue() async {
+    if (_isCreating) return;
     // Re-check against the clock right before moving on.
     setState(_ensureValidSelection);
     final start = _selectedStart;
@@ -217,11 +222,44 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
 
     // Quick Book, or a referee already chosen → summary. Otherwise browse list.
     final goToSummary = draft.autoMatch || draft.official != null;
+    draft.printBookingPayload();
+    var nextDraft = draft;
+    if (goToSummary) {
+      final cached = _createdDraft;
+      final expiresAt = cached?.booking?.expiresAt;
+      if (_createdPayload == draft.bookingPayloadJson &&
+          cached != null &&
+          (expiresAt == null || expiresAt.isAfter(DateTime.now()))) {
+        nextDraft = cached;
+      } else {
+        setState(() => _isCreating = true);
+        try {
+          nextDraft = await createQuickRefereeBooking(draft);
+          _createdPayload = draft.bookingPayloadJson;
+          _createdDraft = nextDraft;
+        } on FormatException catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.message)),
+          );
+          return;
+        } catch (_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not create the booking. Please try again.')),
+          );
+          return;
+        } finally {
+          if (mounted) setState(() => _isCreating = false);
+        }
+        if (!mounted) return;
+      }
+    }
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => goToSummary
-            ? RefereeBookingSummaryScreen(draft: draft)
-            : RefereeChooseListScreen(draft: draft),
+            ? RefereeBookingSummaryScreen(draft: nextDraft)
+            : RefereeChooseListScreen(draft: nextDraft),
       ),
     );
   }
@@ -235,22 +273,26 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
     final hourOptions = _hourOptions;
     final end = _endAt;
 
-    return Scaffold(
-      backgroundColor: _pageBg,
-      body: ColoredBox(
-        color: _pageBg,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                  children: [
-                    Row(
-                      children: [
-                        GlassBackButton(
-                          onTap: () => Navigator.of(context).pop(),
-                        ),
+    return PopScope(
+      canPop: !_isCreating,
+      child: Scaffold(
+        backgroundColor: _pageBg,
+        body: ColoredBox(
+          color: _pageBg,
+          child: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                    children: [
+                      Row(
+                        children: [
+                          GlassBackButton(
+                            onTap: _isCreating
+                                ? () {}
+                                : () => Navigator.of(context).pop(),
+                          ),
                         const SizedBox(width: 10),
                         Text(
                           'Your Sponsorship',
@@ -396,7 +438,7 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
                 child: GestureDetector(
-                  onTap: _continue,
+                  onTap: _isCreating ? null : _continue,
                   child: Container(
                     height: 52,
                     alignment: Alignment.center,
@@ -411,16 +453,25 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
                         ),
                       ],
                     ),
-                    child: Text(
-                      widget.draft.autoMatch || widget.draft.official != null
-                          ? 'Continue to Booking'
-                          : 'Find Referees',
-                      style: GoogleFonts.quicksand(
-                        color: Colors.white,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    child: _isCreating
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            widget.draft.autoMatch || widget.draft.official != null
+                                ? 'Continue to Booking'
+                                : 'Find Referees',
+                            style: GoogleFonts.quicksand(
+                              color: Colors.white,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                   ),
                 ),
               ),
@@ -428,6 +479,7 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -560,16 +612,12 @@ class _YellowChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.enabled = true,
     this.wide = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-
-  /// Greyed out (e.g. a 10 Hrs slot that would run past the day end).
-  final bool enabled;
 
   /// Wider chip (used for the Per Day 8 / 10 Hrs slots).
   final bool wide;
@@ -578,30 +626,25 @@ class _YellowChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Opacity(
-        opacity: enabled ? 1 : 0.4,
-        child: Container(
-          constraints: BoxConstraints(minWidth: wide ? 110 : 0),
-          alignment: wide ? Alignment.center : null,
-          padding: EdgeInsets.symmetric(
-            horizontal: wide ? 20 : 14,
-            vertical: wide ? 11 : 9,
-          ),
-          decoration: BoxDecoration(
-            color: selected && enabled
-                ? _RefereeScheduleScreenState._selectedYellow
-                : _RefereeScheduleScreenState._idleFill,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Text(
-            label,
-            style: GoogleFonts.quicksand(
-              color: selected && enabled
-                  ? Colors.black
-                  : const Color(0xFF8B919C),
-              fontSize: wide ? 14 : 13,
-              fontWeight: FontWeight.w700,
-            ),
+      child: Container(
+        constraints: BoxConstraints(minWidth: wide ? 110 : 0),
+        alignment: wide ? Alignment.center : null,
+        padding: EdgeInsets.symmetric(
+          horizontal: wide ? 20 : 14,
+          vertical: wide ? 11 : 9,
+        ),
+        decoration: BoxDecoration(
+          color: selected
+              ? _RefereeScheduleScreenState._selectedYellow
+              : _RefereeScheduleScreenState._idleFill,
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Text(
+          label,
+          style: GoogleFonts.quicksand(
+            color: selected ? Colors.black : const Color(0xFF8B919C),
+            fontSize: wide ? 14 : 13,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),

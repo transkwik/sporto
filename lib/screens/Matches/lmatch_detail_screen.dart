@@ -1,14 +1,13 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:sporto/screens/Matches/ScorecardTabs.dart';
-import 'package:sporto/screens/Matches/StatesTab.dart';
+import 'integrated_match_panels.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../core/apiServices/user_api.dart';
 import '../home/providers/home_provider.dart';
-import 'stadium_check_in_screen.dart';
-import 'predictor_leaderboard_screen.dart';
-import 'widgets/predictor_sheet.dart';
+import 'integrated_match_engagement.dart';
+import 'tournament_fixtures_screen.dart';
 import 'live_tab.dart';
 // import 'ScorecardTab.dart';
 // import 'scorecard_tab.dart';
@@ -25,12 +24,12 @@ class LiveMatchDetailScreen extends StatefulWidget {
 }
 
 class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _tabs = [
     'Live',
     'Scorecard',
-    'States',
     'Info',
+    'States',
     'Graph',
     'Commentary',
   ];
@@ -38,36 +37,35 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
   late final TabController _tabController;
 
   bool _isLoading = false;
+  String? _scoreError;
+  bool _isLive = false;
+  bool _appActive = true;
+  Timer? _scorePoll;
 
   String _tournamentName = 'Live Match';
+  int? _tournamentId;
+  Map<String, dynamic> _matchData = {};
+  String? _availability;
   String _location = '';
   String _roundLabel = 'Live';
   String _teamAName = 'Team A';
+  int? _teamAId;
   String _teamAInitials = 'TA';
   final Color _teamAColor = const Color(0xFF2E9EE0);
   String _teamARole = 'Batting';
   String _teamBName = 'Team B';
+  int? _teamBId;
   String _teamBRole = 'Bowling';
-  String _battingScore = '0/0';
-  String _overs = '0.0';
-  String _baseRunRate = '0.00';
-  String _currentRunRate = '0.00';
+  String _battingScore = '—';
+  String _overs = '—';
+  String _baseRunRate = '—';
+  String _currentRunRate = '—';
   String _currentBowler = 'No bowler';
   List<String> _thisOverBalls = [];
   List<Map<String, dynamic>> _batsmen = [];
   List<Map<String, dynamic>> _bowlers = [];
-  final String _likeCount = '384';
-  final String _fireCount = '1.2k';
-
-  // Scorecard tab data
-  List<Map<String, dynamic>> _innings = [];
-  int _currentInning = 1;
-  String _rrr = '0.00';
-  String _statusText = '';
-  String _otherTeamLabel = '';
-  String _otherTeamScore = '';
-  Map<int, String> _playerNames = {};
-  Map<int, bool> _playerIsCaptain = {};
+  Map<String, dynamic> _engagement = {};
+  bool _engagementBusy = false;
 
   @override
   void initState() {
@@ -77,16 +75,38 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
       vsync: this,
       initialIndex: 0,
     );
+    WidgetsBinding.instance.addObserver(this);
+    _scorePoll = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted &&
+          _appActive &&
+          _isLive &&
+          _tabController.index == 0 &&
+          !_isLoading) {
+        _fetchLiveScore();
+      }
+    });
     // Delay slightly so context.read works without error in initState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _fetchLiveScore();
+      _fetchEngagement();
     });
   }
 
   @override
   void dispose() {
+    _scorePoll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appActive = state == AppLifecycleState.resumed;
+  }
+
+  Future<void> _refreshCurrent() async {
+    await Future.wait([_fetchLiveScore(), _fetchEngagement()]);
   }
 
   /// Converts one ball in `current_over_deliveries` (an object such as
@@ -105,29 +125,18 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
     return '$val';
   }
 
-  /// Name lookup used by the Scorecard tab.
-  String _resolveName(dynamic id, dynamic inlineName) {
-    if (inlineName != null &&
-        inlineName.toString().trim().isNotEmpty &&
-        inlineName != 'Unknown') {
-      return inlineName.toString().trim();
-    }
-    final parsed = int.tryParse(id?.toString() ?? '') ?? 0;
-    return _playerNames[parsed] ?? 'Player ($parsed)';
-  }
-
-  bool _isCaptain(dynamic id) =>
-      _playerIsCaptain[int.tryParse(id?.toString() ?? '') ?? 0] == true;
-
   Future<void> _fetchLiveScore() async {
+    if (_isLoading) return;
     setState(() => _isLoading = true);
     try {
       final provider = context.read<HomeProvider>();
       final response = await provider.fetchLiveScore(widget.matchId);
 
       if (response != null && response['success'] == true) {
+        _scoreError = null;
         final data = response['data'] ?? {};
         final scoring = data['scoring'] as Map<String, dynamic>?;
+        final availability = scoring?['data_availability'];
         final toss = data['toss'] as Map<String, dynamic>?;
         final teams = data['teams'] as List<dynamic>?;
         final tournament = data['tournament'] as Map<String, dynamic>?;
@@ -204,18 +213,10 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
         String newScore = _battingScore;
         String newOvers = _overs;
         String currentRunRate = _baseRunRate;
-        String otherScore = '';
 
         if (scoreObj != null) {
           final teamsScore = scoreObj['teams'] as Map<String, dynamic>?;
           if (teamsScore != null) {
-            // Score of the opposition (for the Scorecard summary card)
-            if (teamBId != null && teamsScore[teamBId.toString()] != null) {
-              final t = teamsScore[teamBId.toString()];
-              otherScore =
-                  '${t['score'] ?? 0}/${t['wickets'] ?? 0} (${t['overs'] ?? '0.0'})';
-            }
-
             Map<String, dynamic>? activeScoreData;
             if (teamAId != null && teamsScore[teamAId.toString()] != null) {
               activeScoreData =
@@ -257,9 +258,14 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
                   2,
                 );
               } else {
-                final double oversNum = double.tryParse(newOvers) ?? 0.0;
-                if (oversNum > 0) {
-                  currentRunRate = (runsNum / oversNum).toStringAsFixed(2);
+                final parts = newOvers.split('.');
+                final completedOvers = int.tryParse(parts.first) ?? 0;
+                final ballsInOver = parts.length > 1
+                    ? int.tryParse(parts[1]) ?? 0
+                    : 0;
+                final balls = completedOvers * 6 + ballsInOver;
+                if (balls > 0) {
+                  currentRunRate = (runsNum * 6 / balls).toStringAsFixed(2);
                 }
               }
             }
@@ -664,6 +670,11 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
           }
         }
 
+        final rates = currentInningsData?['rates'];
+        if (rates is Map && rates['current_run_rate'] != null) {
+          currentRunRate = rates['current_run_rate'].toString();
+        }
+
         final List<dynamic> serverBatting =
             (currentInningsData?['batting'] as List<dynamic>?) ?? const [];
         final List<dynamic> serverBowling =
@@ -739,29 +750,15 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
           thisOverBalls = [];
         }
 
-        final targetVal = runtime?['target'];
-        final runsRequiredVal = runtime?['runs_required'];
+        final targetVal = rates is Map ? rates['target'] : runtime?['target'];
+        final runsRequiredVal = rates is Map
+            ? rates['runs_required']
+            : runtime?['runs_required'];
         String displayRunRate = currentRunRate;
         if (targetVal != null && runsRequiredVal != null) {
           displayRunRate =
               '$currentRunRate  •  Target: $targetVal (Need $runsRequiredVal)';
         }
-
-        // --- Scorecard tab extras ---
-        final inningsForTab =
-            (scoring?['innings'] as List?)
-                ?.whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList() ??
-            <Map<String, dynamic>>[];
-        final ballsLeft = runtime?['balls_remaining'];
-        final statusText = (runsRequiredVal != null && ballsLeft != null)
-            ? '$teamAName need $runsRequiredVal runs in $ballsLeft balls'
-            : '';
-        final rrrVal = runtime?['required_run_rate'];
-        final rrr = rrrVal != null
-            ? (double.tryParse(rrrVal.toString()) ?? 0).toStringAsFixed(2)
-            : '0.00';
 
         String initials = teamAName
             .trim()
@@ -775,12 +772,23 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
         if (!mounted) return;
         setState(() {
           _tournamentName = newTournamentName;
+          _tournamentId = int.tryParse(tournament?['id']?.toString() ?? '');
+          _matchData = Map<String, dynamic>.from(data as Map);
+          _isLive =
+              data['status'] == 2 ||
+              data['status']?.toString() == '2' ||
+              data['status_key']?.toString().toUpperCase() == 'LIVE';
+          _availability = availability is Map
+              ? availability['status']?.toString()
+              : null;
           _location = newLocation;
           _roundLabel = newRoundLabel;
           _teamAName = teamAName;
+          _teamAId = int.tryParse(teamAId?.toString() ?? '');
           _teamAInitials = initials;
           _teamARole = 'Batting';
           _teamBName = teamBName;
+          _teamBId = int.tryParse(teamBId?.toString() ?? '');
           _teamBRole = 'Bowling';
           _battingScore = newScore;
           _overs = newOvers;
@@ -790,66 +798,208 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
           _thisOverBalls = thisOverBalls;
           _batsmen = newBatsmen;
           _bowlers = newBowlers;
-
-          _innings = inningsForTab;
-          _currentInning = currentInning;
-          _rrr = rrr;
-          _statusText = statusText;
-          _otherTeamLabel = teamBName;
-          _otherTeamScore = otherScore;
-          _playerNames = playerNames;
-          _playerIsCaptain = playerIsCaptain;
         });
+      } else if (mounted) {
+        setState(
+          () => _scoreError =
+              (response?['message'] ??
+                      response?['error'] ??
+                      'Match score unavailable.')
+                  .toString(),
+        );
       }
     } catch (e) {
       debugPrint('Error fetching live score: $e');
+      if (mounted) setState(() => _scoreError = 'Match score unavailable.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  void _openStadiumCheckIn(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => StadiumCheckInScreen(
-          tournamentName: _tournamentName,
-          location: _location,
-          roundLabel: _roundLabel,
-          teamAName: _teamAName,
-          teamBName: _teamBName,
-          teamARole: _teamARole,
-          teamBRole: _teamBRole,
+  Map<String, dynamic> _map(dynamic value) =>
+      value is Map ? Map<String, dynamic>.from(value) : {};
+
+  Future<void> _fetchEngagement() async {
+    try {
+      final response = _map(
+        await UserApis().getMatchEngagement(widget.matchId),
+      );
+      if (mounted && response['success'] == true) {
+        setState(() => _engagement = _map(response['data']));
+      }
+    } catch (_) {
+      // The match score remains usable when engagement is unavailable.
+    }
+  }
+
+  String _reactionCount(String type) =>
+      (_map(_map(_engagement['reactions'])[type])['count'] ?? 0).toString();
+
+  Future<void> _toggleReaction(String type) async {
+    if (_engagementBusy) return;
+    final mine = _map(_map(_engagement['reactions'])[type])['mine'] == true;
+    setState(() => _engagementBusy = true);
+    try {
+      final response = _map(
+        await UserApis().setMatchReaction(
+          widget.matchId,
+          type: type,
+          enabled: !mine,
+        ),
+      );
+      if (!mounted) return;
+      if (response['success'] == true) {
+        setState(() => _engagement = _map(response['data']));
+      } else {
+        _showActionError(response);
+      }
+    } catch (_) {
+      if (mounted) _showActionError({'message': 'Could not update reaction.'});
+    } finally {
+      if (mounted) setState(() => _engagementBusy = false);
+    }
+  }
+
+  int? _hypePercent(int? teamId) {
+    final teams = _map(_engagement['hype'])['teams'];
+    if (teamId == null || teams is! List) return null;
+    for (final team in teams) {
+      if (team is Map &&
+          int.tryParse(team['team_id']?.toString() ?? '') == teamId) {
+        return int.tryParse(team['percentage']?.toString() ?? '');
+      }
+    }
+    return null;
+  }
+
+  void _showActionError(Map<String, dynamic> response) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          (response['message'] ?? response['error'] ?? 'Action unavailable.')
+              .toString(),
         ),
       ),
     );
   }
 
+  Future<void> _cheer() async {
+    final teams = _map(_engagement['hype'])['teams'];
+    if (teams is! List || teams.isEmpty) return;
+    final selected = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A2230),
+        title: const Text(
+          'Cheer for a team',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final team in teams)
+              if (team is Map)
+                ListTile(
+                  title: Text(
+                    (team['name'] ?? 'Team').toString(),
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                  onTap: () => Navigator.pop(
+                    context,
+                    int.tryParse(team['team_id']?.toString() ?? ''),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || _engagementBusy) return;
+    setState(() => _engagementBusy = true);
+    try {
+      final response = _map(
+        await UserApis().cheerMatchTeam(widget.matchId, selected),
+      );
+      if (!mounted) return;
+      if (response['success'] == true) {
+        setState(() => _engagement = _map(response['data']));
+      } else {
+        _showActionError(response);
+      }
+    } catch (_) {
+      if (mounted) _showActionError({'message': 'Could not record cheer.'});
+    } finally {
+      if (mounted) setState(() => _engagementBusy = false);
+    }
+  }
+
+  Future<void> _openStadiumCheckIn(BuildContext context) async {
+    final checkIn = _map(_engagement['check_in']);
+    final venue = _map(checkIn['venue']);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: const Color(0xFF1A2230),
+        title: const Text(
+          'Stadium Check In',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: Text(
+          '${venue['name'] ?? _location}\n${checkIn['mine'] == true ? 'You are checked in.' : 'Check in is self reported.'}',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Close'),
+          ),
+          if (checkIn['mine'] != true)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Check in'),
+            ),
+        ],
+      ),
+    );
+    if (confirmed != true || _engagementBusy) return;
+    setState(() => _engagementBusy = true);
+    try {
+      final response = _map(await UserApis().checkInMatch(widget.matchId));
+      if (!mounted) return;
+      if (response['success'] == true) {
+        setState(() => _engagement = _map(response['data']));
+      } else {
+        _showActionError(response);
+      }
+    } catch (_) {
+      if (mounted) _showActionError({'message': 'Could not check in.'});
+    } finally {
+      if (mounted) setState(() => _engagementBusy = false);
+    }
+  }
+
   void _openPredictorLeaderboard(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PredictorLeaderboardScreen(
-          tournamentName: _tournamentName,
-          location: _location,
+        builder: (_) => IntegratedPredictorLeaderboardScreen(
+          matchId: widget.matchId,
+          title: _tournamentName,
         ),
       ),
     );
   }
 
   void _openPredictorSheet(BuildContext context) {
-    PredictorSheet.show(
-      context,
-      onRevealResult: () => _openStadiumCheckIn(context),
-    );
+    IntegratedPredictionSheet.show(context, widget.matchId);
   }
 
   // ───────────────────────── Header ─────────────────────────
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
       child: Row(
         children: [
           GlassBackButton(onTap: () => Navigator.of(context).pop()),
-          const SizedBox(width: 14),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -859,7 +1009,7 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 22,
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -870,7 +1020,7 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
                       _roundLabel,
                       style: const TextStyle(
                         color: Color(0xFF2ECC71),
-                        fontSize: 15,
+                        fontSize: 12,
                       ),
                     ),
                     const Padding(
@@ -889,7 +1039,7 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white54,
-                          fontSize: 14,
+                          fontSize: 11,
                         ),
                       ),
                     ),
@@ -915,8 +1065,8 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
       ),
       labelColor: Colors.white,
       unselectedLabelColor: Colors.white54,
-      labelStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-      unselectedLabelStyle: const TextStyle(fontSize: 18),
+      labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      unselectedLabelStyle: const TextStyle(fontSize: 15),
       tabs: [
         Tab(
           child: Row(
@@ -928,18 +1078,6 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
           ),
         ),
         for (final t in _tabs.skip(1)) Tab(text: t),
-      ],
-    );
-  }
-
-  Widget _buildComingSoon() {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      children: const [
-        SizedBox(height: 120),
-        Center(
-          child: Text('Coming soon', style: TextStyle(color: Colors.white54)),
-        ),
       ],
     );
   }
@@ -956,7 +1094,7 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
           child: Column(
             children: [
               _buildHeader(),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
               _buildTabBar(),
               if (_isLoading)
                 const LinearProgressIndicator(
@@ -964,9 +1102,33 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
                   backgroundColor: Colors.transparent,
                   minHeight: 2,
                 ),
+              if (_scoreError != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _scoreError!,
+                          style: const TextStyle(
+                            color: Colors.orangeAccent,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _fetchLiveScore,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: RefreshIndicator(
-                  onRefresh: _fetchLiveScore,
+                  onRefresh: _refreshCurrent,
                   color: AppColors.primary,
                   backgroundColor: AppColors.authBackgroundBottom,
                   child: TabBarView(
@@ -987,68 +1149,49 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
                         thisOverBalls: _thisOverBalls,
                         batsmen: _batsmen,
                         bowlers: _bowlers,
-                        likeCount: _likeCount,
-                        fireCount: _fireCount,
+                        likeCount: _reactionCount('LIKE'),
+                        fireCount: _reactionCount('FIRE'),
+                        onLike: () => _toggleReaction('LIKE'),
+                        onFire: () => _toggleReaction('FIRE'),
+                        onCheer: _cheer,
+                        onViewFixtures: _tournamentId == null
+                            ? null
+                            : () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => TournamentFixturesScreen(
+                                      tournamentId: _tournamentId!,
+                                      tournamentName: _tournamentName,
+                                    ),
+                                  ),
+                                );
+                              },
+                        teamAPercent: _hypePercent(_teamAId),
+                        teamBPercent: _hypePercent(_teamBId),
+                        availability: _availability,
                         onStadiumCheckIn: () => _openStadiumCheckIn(context),
                         onPredictorLeaderboard: () =>
                             _openPredictorLeaderboard(context),
                         onPredictorSheet: () => _openPredictorSheet(context),
                       ),
 
-                      ScorecardTab(
-                        innings: _innings,
-                        currentInnings: _currentInning,
-                        resolveName: _resolveName,
-                        isCaptain: _isCaptain,
-                        teamName: _teamAName,
-                        teamInitials: _teamAInitials,
-                        battingScore: _battingScore,
-                        overs: _overs,
-                        otherTeamLabel: _otherTeamLabel,
-                        otherTeamScore: _otherTeamScore,
-                        crr: _baseRunRate,
-                        rrr: _rrr,
-                        statusText: _statusText,
-                        inningsBadge: '$_currentInning',
+                      MatchScorecardPanel(
+                        matchId: widget.matchId,
+                        scoreData: _matchData,
                       ),
-                      StatesTab(
-                        innings: _innings,
-                        currentInnings: _currentInning,
-                        resolveName: _resolveName,
-                        isCaptain: _isCaptain,
-                        teamName: _teamAName,
-                        teamInitials: _teamAInitials,
-                        battingScore: _battingScore,
-                        overs: _overs,
-                        otherTeamLabel: _otherTeamLabel,
-                        otherTeamScore: _otherTeamScore,
-                        crr: _baseRunRate,
-                        rrr: _rrr,
-                        statusText: _statusText,
-                        inningsBadge: '$_currentInning',
+                      MatchInfoPanel(matchData: _matchData),
+                      MatchStatsPanel(
+                        matchId: widget.matchId,
+                        tournamentId: _tournamentId,
                       ),
-                      // Text("Coming Soon"),
-                      Text("Coming Soon"),
-                      Text("Coming Soon"),
-                      Text("Coming Soon"),
-                      // // for (final _ in _tabs.skip(2)) _buildComingSoon(),
-                      // StatesTab(
-                      //   innings: _innings,
-                      //   currentInnings: _currentInning,
-                      //   resolveName: _resolveName,
-                      //   isCaptain: _isCaptain,
-                      //   teamName: _teamAName,
-                      //   teamInitials: _teamAInitials,
-                      //   battingScore: _battingScore,
-                      //   overs: _overs,
-                      //   otherTeamLabel: _otherTeamLabel,
-                      //   otherTeamScore: _otherTeamScore,
-                      //   crr: _baseRunRate,
-                      //   rrr: _rrr,
-                      //   statusText: _statusText,
-                      //   inningsBadge: '$_currentInning',
-                      // ),
-                      // for (final _ in _tabs.skip(3)) _buildComingSoon(),
+                      MatchGraphPanel(
+                        matchId: widget.matchId,
+                        availability: _availability,
+                      ),
+                      MatchCommentaryPanel(
+                        matchId: widget.matchId,
+                        availability: _availability,
+                      ),
                     ],
                   ),
                 ),

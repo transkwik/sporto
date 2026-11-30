@@ -7,6 +7,7 @@ import '../../core/widgets/glass_back_button.dart';
 import '../../routes/app_routes.dart';
 import '../playground/playground_screen.dart';
 import 'team_invitations_screen.dart';
+import 'captain_join_requests_screen.dart';
 
 /// Opened from Home → Needs Your Attention. Dark Sporto version of the
 /// welcome / shortcuts hub (invitations, tournaments, playground, teams).
@@ -23,7 +24,8 @@ class _AttentionHubScreenState extends State<AttentionHubScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        context.read<HomeProvider>().fetchInvitations(isRefresh: true);
+        context.read<HomeProvider>().fetchInvitations(isRefresh: true, perPage: 1);
+        context.read<HomeProvider>().fetchCaptainJoinRequests();
       }
     });
   }
@@ -33,7 +35,9 @@ class _AttentionHubScreenState extends State<AttentionHubScreen> {
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.authBackgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: AppColors.authBackgroundGradient,
+        ),
         child: SafeArea(
           child: Column(
             children: [
@@ -55,9 +59,45 @@ class _AttentionHubScreenState extends State<AttentionHubScreen> {
                           count: homeProvider.pendingInvitationsCount,
                           onTap: () {
                             Navigator.of(context).push(
-                              MaterialPageRoute(builder: (_) => const TeamInvitationsScreen()),
+                              MaterialPageRoute(
+                                builder: (_) => const TeamInvitationsScreen(),
+                              ),
                             );
                           },
+                        );
+                      },
+                    ),
+                    Consumer<HomeProvider>(
+                      builder: (context, homeProvider, _) {
+                        if (homeProvider.pendingJoinRequestCount == 0) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: ListTile(
+                            tileColor: const Color(0xFF1A2230),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            leading: const Icon(
+                              Icons.person_add_alt_1,
+                              color: AppColors.mintGreen,
+                            ),
+                            title: Text(
+                              'Team join requests (${homeProvider.pendingJoinRequestCount})',
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            trailing: const Icon(
+                              Icons.chevron_right,
+                              color: Colors.white54,
+                            ),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const CaptainJoinRequestsScreen(),
+                              ),
+                            ),
+                          ),
                         );
                       },
                     ),
@@ -70,7 +110,9 @@ class _AttentionHubScreenState extends State<AttentionHubScreen> {
                             icon: Icons.emoji_events_rounded,
                             color: AppColors.amberAccent,
                             label: 'Tournaments',
-                            onTap: () => Navigator.of(context).pushNamed(AppRoutes.myTournaments),
+                            onTap: () => Navigator.of(
+                              context,
+                            ).pushNamed(AppRoutes.myTournaments),
                           ),
                           _ShortcutTile(
                             icon: Icons.park_rounded,
@@ -78,7 +120,9 @@ class _AttentionHubScreenState extends State<AttentionHubScreen> {
                             label: 'Playground',
                             onTap: () {
                               Navigator.of(context).push(
-                                MaterialPageRoute(builder: (_) => const _PlaygroundPage()),
+                                MaterialPageRoute(
+                                  builder: (_) => const _PlaygroundPage(),
+                                ),
                               );
                             },
                           ),
@@ -86,13 +130,17 @@ class _AttentionHubScreenState extends State<AttentionHubScreen> {
                             icon: Icons.groups_rounded,
                             color: AppColors.infoBlue,
                             label: 'My Teams',
-                            onTap: () => Navigator.of(context).pushNamed(AppRoutes.myTeams),
+                            onTap: () => Navigator.of(
+                              context,
+                            ).pushNamed(AppRoutes.myTeams),
                           ),
                           _ShortcutTile(
                             icon: Icons.leaderboard_rounded,
                             color: const Color(0xFF5B8DEF),
                             label: 'Rankings',
-                            onTap: () => Navigator.of(context).pushNamed(AppRoutes.rankings),
+                            onTap: () => Navigator.of(
+                              context,
+                            ).pushNamed(AppRoutes.rankings),
                           ),
                         ];
                         if (stack) {
@@ -145,7 +193,9 @@ class _PlaygroundPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.authBackgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: AppColors.authBackgroundGradient,
+        ),
         child: SafeArea(
           child: Column(
             children: [
@@ -176,10 +226,7 @@ class _PlaygroundPage extends StatelessWidget {
 }
 
 class _InviteRow extends StatelessWidget {
-  const _InviteRow({
-    required this.onTap,
-    this.count = 0,
-  });
+  const _InviteRow({required this.onTap, this.count = 0});
 
   final VoidCallback onTap;
   final int count;
@@ -210,7 +257,11 @@ class _InviteRow extends StatelessWidget {
                 color: AppColors.amberAccent.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.notifications_rounded, color: AppColors.amberAccent, size: 22),
+              child: const Icon(
+                Icons.notifications_rounded,
+                color: AppColors.amberAccent,
+                size: 22,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -232,12 +283,19 @@ class _InviteRow extends StatelessWidget {
                     subText,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12.5),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 22),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white38,
+              size: 22,
+            ),
           ],
         ),
       ),

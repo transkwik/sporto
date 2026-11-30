@@ -6,7 +6,12 @@ import '../../../../models/my_tournament_info.dart';
 /// Tournament row on My Tournaments. Live / upcoming / completed each have
 /// their own card layout. Data still comes from [MyTournamentInfo].
 class MyTournamentCard extends StatelessWidget {
-  const MyTournamentCard({super.key, required this.tournament, this.onTap, this.onCta});
+  const MyTournamentCard({
+    super.key,
+    required this.tournament,
+    this.onTap,
+    this.onCta,
+  });
 
   final MyTournamentInfo tournament;
   final VoidCallback? onTap;
@@ -48,10 +53,15 @@ class _UpcomingCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.mintGreen.withValues(alpha: 0.85)),
+                    border: Border.all(
+                      color: AppColors.mintGreen.withValues(alpha: 0.85),
+                    ),
                   ),
                   child: Text(
                     tournament.roundLabel,
@@ -69,7 +79,11 @@ class _UpcomingCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12.5, fontWeight: FontWeight.w600),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -79,19 +93,30 @@ class _UpcomingCard extends StatelessWidget {
               tournament.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.quicksand(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+              style: GoogleFonts.quicksand(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 4),
             Row(
               children: [
-                const Icon(Icons.location_on_outlined, color: Colors.white38, size: 14),
+                const Icon(
+                  Icons.location_on_outlined,
+                  color: Colors.white38,
+                  size: 14,
+                ),
                 const SizedBox(width: 3),
                 Expanded(
                   child: Text(
                     tournament.location,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 13),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white38,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               ],
@@ -99,34 +124,47 @@ class _UpcomingCard extends StatelessWidget {
             const SizedBox(height: 12),
             Divider(color: Colors.white.withValues(alpha: 0.12), height: 1),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    tournament.teamA,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700),
+            if (tournament.teamA.isNotEmpty && tournament.teamB.isNotEmpty)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tournament.teamA,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.quicksand(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Text(
-                    'Vs',
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 13, fontWeight: FontWeight.w600),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      'Vs',
+                      style: GoogleFonts.quicksand(
+                        color: Colors.white54,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: Text(
-                    tournament.teamB,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: GoogleFonts.quicksand(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700),
+                  Expanded(
+                    child: Text(
+                      tournament.teamB,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: GoogleFonts.quicksand(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),
@@ -142,7 +180,7 @@ class _CompletedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final champion = tournament.championTeam.isNotEmpty ? tournament.championTeam : tournament.teamA;
+    final champion = tournament.championTeam;
 
     return GestureDetector(
       onTap: onTap,
@@ -164,7 +202,11 @@ class _CompletedCard extends StatelessWidget {
                     tournament.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -172,79 +214,103 @@ class _CompletedCard extends StatelessWidget {
                   tournament.dateRange,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12.5, fontWeight: FontWeight.w600),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white54,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 4),
             Row(
               children: [
-                const Icon(Icons.location_on_outlined, color: Colors.white38, size: 14),
+                const Icon(
+                  Icons.location_on_outlined,
+                  color: Colors.white38,
+                  size: 14,
+                ),
                 const SizedBox(width: 3),
                 Expanded(
                   child: Text(
                     tournament.location,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 13),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white38,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF3A2414), Color(0xFF1A1210), Color(0xFF2A1A10)],
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
+            if (champion.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  gradient: const LinearGradient(
+                    colors: [
+                      Color(0xFF3A2414),
+                      Color(0xFF1A1210),
+                      Color(0xFF2A1A10),
+                    ],
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                  ),
+                  border: Border.all(color: const Color(0x33E3A93D)),
                 ),
-                border: Border.all(color: const Color(0x33E3A93D)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFFE3A93D), width: 1.4),
-                    ),
-                    child: const Icon(Icons.emoji_events_rounded, color: Color(0xFFE3A93D), size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Champions',
-                          style: GoogleFonts.quicksand(
-                            color: const Color(0xFFE3A93D),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFE3A93D),
+                          width: 1.4,
                         ),
-                        Text(
-                          champion,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.quicksand(
-                            color: Colors.white,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
+                      ),
+                      child: const Icon(
+                        Icons.emoji_events_rounded,
+                        color: Color(0xFFE3A93D),
+                        size: 18,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Champions',
+                            style: GoogleFonts.quicksand(
+                              color: const Color(0xFFE3A93D),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            champion,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.quicksand(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -277,7 +343,10 @@ class _LiveCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.mintGreen,
                     borderRadius: BorderRadius.circular(20),
@@ -295,7 +364,10 @@ class _LiveCard extends StatelessWidget {
                 Container(
                   width: 8,
                   height: 8,
-                  decoration: const BoxDecoration(color: Color(0xFFE53935), shape: BoxShape.circle),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFE53935),
+                    shape: BoxShape.circle,
+                  ),
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -313,19 +385,30 @@ class _LiveCard extends StatelessWidget {
               tournament.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.quicksand(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+              style: GoogleFonts.quicksand(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             const SizedBox(height: 4),
             Row(
               children: [
-                const Icon(Icons.location_on_outlined, color: Colors.white54, size: 14),
+                const Icon(
+                  Icons.location_on_outlined,
+                  color: Colors.white54,
+                  size: 14,
+                ),
                 const SizedBox(width: 3),
                 Expanded(
                   child: Text(
                     tournament.location,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 13),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               ],
@@ -333,13 +416,19 @@ class _LiveCard extends StatelessWidget {
             const SizedBox(height: 12),
             Divider(color: Colors.white.withValues(alpha: 0.12), height: 1),
             const SizedBox(height: 12),
-            Text(
-              '${tournament.teamA}   vs   ${tournament.teamB}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.quicksand(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
+            if (tournament.teamA.isNotEmpty && tournament.teamB.isNotEmpty) ...[
+              Text(
+                '${tournament.teamA}   vs   ${tournament.teamB}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.quicksand(
+                  color: Colors.white,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Row(
               children: [
                 Expanded(
@@ -347,7 +436,10 @@ class _LiveCard extends StatelessWidget {
                     tournament.statusLine,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white60, fontSize: 12),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white60,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
                 if (tournament.ctaLabel != null) ...[
@@ -355,7 +447,10 @@ class _LiveCard extends StatelessWidget {
                   GestureDetector(
                     onTap: onCta,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         gradient: AppColors.bannerGradient,
                         borderRadius: BorderRadius.circular(12),

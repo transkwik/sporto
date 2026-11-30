@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/completed_match_detail_info.dart';
 import '../../models/match_info.dart';
+import '../../models/match_data_parser.dart';
 import '../Matches/completed_match_detail_screen.dart';
 import '../Matches/lmatch_detail_screen.dart';
 import '../Matches/widgets/match_feed_card.dart';
@@ -68,7 +69,7 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
     if (provider.sportsList.isEmpty) return [];
     return [
       {'name': 'All', 'id': null},
-      ...provider.sportsList
+      ...provider.sportsList,
     ];
   }
 
@@ -80,13 +81,25 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
     final provider = context.read<HomeProvider>();
     final sportId = _sportId(provider);
     if (_tabIndex == 0) {
-      provider.fetchTournaments(isRefresh: false, sportId: sportId);
+      provider.fetchTournaments(isRefresh: false, sportId: sportId, search: _searchController.text);
     } else if (_tabIndex == 1) {
-      provider.fetchLiveMatches(sportId, isRefresh: false, search: _searchController.text);
+      provider.fetchLiveMatches(
+        sportId,
+        isRefresh: false,
+        search: _searchController.text,
+      );
     } else if (_tabIndex == 2) {
-      provider.fetchUpcomingMatches(sportId, isRefresh: false);
+      provider.fetchUpcomingMatches(
+        sportId,
+        isRefresh: false,
+        search: _searchController.text,
+      );
     } else {
-      provider.fetchAllMatches(sportId, isRefresh: false);
+      provider.fetchAllMatches(
+        sportId,
+        isRefresh: false,
+        search: _searchController.text,
+      );
     }
   }
 
@@ -96,31 +109,28 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
       provider.fetchSports();
     }
     final sportId = _sportId(provider);
-    provider.fetchTournaments(isRefresh: isRefresh, sportId: sportId);
+    provider.fetchTournaments(isRefresh: isRefresh, sportId: sportId, search: _searchController.text);
     provider.fetchLiveMatches(
       sportId,
       isRefresh: isRefresh,
       search: _searchController.text,
     );
-    provider.fetchUpcomingMatches(sportId, isRefresh: isRefresh);
-    provider.fetchAllMatches(sportId, isRefresh: isRefresh);
-  }
-
-  bool _matchesQuery(String text) {
-    final q = _searchController.text.trim().toLowerCase();
-    if (q.isEmpty) return true;
-    return text.toLowerCase().contains(q);
+    provider.fetchUpcomingMatches(
+      sportId,
+      isRefresh: isRefresh,
+      search: _searchController.text,
+    );
+    provider.fetchAllMatches(
+      sportId,
+      isRefresh: isRefresh,
+      search: _searchController.text,
+    );
   }
 
   List<Map<String, dynamic>> _tournamentItems(HomeProvider provider) {
-    final api = provider.tournamentsList
+    return provider.tournamentsList
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
-    return api.where((item) {
-      final name = (item['name'] ?? item['title'] ?? '').toString();
-      final itemSport = (item['sport'] is Map ? item['sport']['name'] : item['sport'] ?? '').toString();
-      return _matchesQuery('$name $itemSport');
-    }).toList();
   }
 
   List<Map<String, dynamic>> _liveItems(HomeProvider provider) {
@@ -139,10 +149,7 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
     List<Map<String, dynamic>> source,
     HomeProvider provider,
   ) {
-    return source.where((item) {
-      final match = MatchInfo.fromJson(item);
-      return _matchesQuery('${match.title} ${match.teamA} ${match.teamB} ${match.sport}');
-    }).toList();
+    return source;
   }
 
   IconData _iconForSport(String name) {
@@ -161,7 +168,8 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
   }
 
   void _openTournament(Map<String, dynamic> tournament) {
-    final id = int.tryParse(tournament['id']?.toString() ?? '') ?? 0;
+    final id = int.tryParse(tournament['id']?.toString() ?? '');
+    if (id == null) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TournamentDetailScreen(
@@ -173,12 +181,10 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
   }
 
   void _openLive(Map<String, dynamic> matchData) {
+    final id = int.tryParse(matchData['id']?.toString() ?? '');
+    if (id == null) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => LiveMatchDetailScreen(
-          matchId: matchData['id'] as int? ?? 3665,
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => LiveMatchDetailScreen(matchId: id)),
     );
   }
 
@@ -194,23 +200,23 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
 
   Widget _matchCard(Map<String, dynamic> matchData, MatchFeedKind kind) {
     final match = MatchInfo.fromJson(matchData);
-    final nested = matchData['match'];
     return MatchFeedCard(
       match: match,
       kind: kind,
-      roundLabel: matchData['round']?['name']?.toString() ??
-          matchData['stage']?.toString() ??
-          'Quarter Final',
-      timeLabel: nested is Map
-          ? (nested['start_time'] ?? nested['time'] ?? '').toString()
-          : (matchData['time']?.toString() ?? ''),
-      venue: matchData['venue']?['name']?.toString() ??
-          matchData['ground']?.toString() ??
-          'Ground A',
-      winnerName: matchData['winner']?['name']?.toString() ?? match.teamA,
-      prizeLabel: matchData['prize']?.toString() ?? '',
-      onTap: () => kind == MatchFeedKind.completed ? _openCompleted(matchData) : _openLive(matchData),
-      onCta: () => kind == MatchFeedKind.completed ? _openCompleted(matchData) : _openLive(matchData),
+      roundLabel:
+          matchData['round']?['name']?.toString() ??
+          matchData['stage']?['name']?.toString() ??
+          match.title,
+      timeLabel: MatchDataParser.timeLabel(matchData),
+      venue: matchData['venue']?['name']?.toString() ?? '',
+      winnerName: MatchDataParser.winnerName(matchData),
+      prizeLabel: '',
+      onTap: () => kind == MatchFeedKind.completed
+          ? _openCompleted(matchData)
+          : _openLive(matchData),
+      onCta: () => kind == MatchFeedKind.completed
+          ? _openCompleted(matchData)
+          : _openLive(matchData),
     );
   }
 
@@ -253,26 +259,43 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
             ),
           ];
         } else if (_tabIndex == 1) {
-          loading = provider.isFetchingLiveMatches && provider.liveMatchesList.isEmpty;
+          loading =
+              provider.isFetchingLiveMatches &&
+              provider.liveMatchesList.isEmpty;
           loadingMore = provider.isFetchingMoreLiveMatches;
-          cards = live.map((item) => Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: _matchCard(item, MatchFeedKind.live),
-              )).toList();
+          cards = live
+              .map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _matchCard(item, MatchFeedKind.live),
+                ),
+              )
+              .toList();
         } else if (_tabIndex == 2) {
-          loading = provider.isFetchingUpcomingMatches && provider.upcomingMatchesList.isEmpty;
+          loading =
+              provider.isFetchingUpcomingMatches &&
+              provider.upcomingMatchesList.isEmpty;
           loadingMore = provider.isFetchingMoreUpcomingMatches;
-          cards = upcoming.map((item) => Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: _matchCard(item, MatchFeedKind.upcoming),
-              )).toList();
+          cards = upcoming
+              .map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _matchCard(item, MatchFeedKind.upcoming),
+                ),
+              )
+              .toList();
         } else {
-          loading = provider.isFetchingAllMatches && provider.allMatchesList.isEmpty;
+          loading =
+              provider.isFetchingAllMatches && provider.allMatchesList.isEmpty;
           loadingMore = provider.isFetchingMoreAllMatches;
-          cards = history.map((item) => Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: _matchCard(item, MatchFeedKind.completed),
-              )).toList();
+          cards = history
+              .map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: _matchCard(item, MatchFeedKind.completed),
+                ),
+              )
+              .toList();
         }
 
         return Column(
@@ -304,7 +327,11 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.search_rounded, color: Colors.white70, size: 18),
+                          const Icon(
+                            Icons.search_rounded,
+                            color: Colors.white70,
+                            size: 18,
+                          ),
                           const SizedBox(width: 6),
                           Text(
                             'Search',
@@ -328,20 +355,33 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
                 child: TextField(
                   controller: _searchController,
                   autofocus: true,
-                  style: GoogleFonts.quicksand(color: Colors.white, fontSize: 14),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white,
+                    fontSize: 14,
+                  ),
                   decoration: InputDecoration(
                     hintText: 'Search tournaments & matches',
-                    hintStyle: GoogleFonts.quicksand(color: Colors.white38, fontSize: 14),
+                    hintStyle: GoogleFonts.quicksand(
+                      color: Colors.white38,
+                      fontSize: 14,
+                    ),
                     filled: true,
                     fillColor: AppColors.glassFillLighter,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: const BorderSide(color: AppColors.glassBorder),
+                      borderSide: const BorderSide(
+                        color: AppColors.glassBorder,
+                      ),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: const BorderSide(color: AppColors.glassBorder),
+                      borderSide: const BorderSide(
+                        color: AppColors.glassBorder,
+                      ),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -390,7 +430,11 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
             ),
             Expanded(
               child: loading
-                  ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.primary,
+                      ),
+                    )
                   : RefreshIndicator(
                       onRefresh: () async => _fetchAll(isRefresh: true),
                       color: AppColors.mintGreen,
@@ -399,11 +443,16 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
                           ? ListView(
                               physics: const AlwaysScrollableScrollPhysics(),
                               children: [
-                                SizedBox(height: MediaQuery.of(context).size.height * 0.3),
+                                SizedBox(
+                                  height:
+                                      MediaQuery.of(context).size.height * 0.3,
+                                ),
                                 Center(
                                   child: Text(
                                     'Nothing to show yet.',
-                                    style: GoogleFonts.quicksand(color: Colors.white54),
+                                    style: GoogleFonts.quicksand(
+                                      color: Colors.white54,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -411,14 +460,21 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
                           : ListView(
                               physics: const AlwaysScrollableScrollPhysics(),
                               controller: _scrollController,
-                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                16,
+                                20,
+                                24,
+                              ),
                               children: [
                                 ...cards,
                                 if (loadingMore)
                                   const Padding(
                                     padding: EdgeInsets.symmetric(vertical: 16),
                                     child: Center(
-                                      child: CircularProgressIndicator(color: AppColors.primary),
+                                      child: CircularProgressIndicator(
+                                        color: AppColors.primary,
+                                      ),
                                     ),
                                   ),
                               ],

@@ -11,7 +11,6 @@ import '../auth/providers/auth_provider.dart';
 import '../home/providers/home_provider.dart';
 import '../onboarding/widgets/profile_photo_picker.dart';
 import '../onboarding/widgets/profile_text_field.dart';
-import 'team_created_screen.dart';
 import 'widgets/add_player_sheet.dart';
 import 'widgets/player_entry_card.dart';
 import 'widgets/remove_player_dialog.dart';
@@ -186,11 +185,12 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
                 );
               }
             } else {
-              if (mounted)
+              if (mounted) {
                 MCP.showMessage(
                   context,
                   res?['message'] ?? "Failed to add player",
                 );
+              }
             }
           } catch (e) {
             if (mounted) {
@@ -239,7 +239,7 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
       playerName: player.name,
       teamName: teamName,
     );
-    if (confirmed) {
+    if (confirmed && mounted) {
       if (_createdTeamId != null) {
         showDialog(
           context: context,

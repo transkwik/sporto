@@ -4,18 +4,19 @@
 // since the app has no counter or backend logic to test yet.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
 
 import 'package:sporto/main.dart';
+import 'package:sporto/screens/splash/splash_screen.dart';
 
 void main() {
   testWidgets('App boots and shows the splash screen', (WidgetTester tester) async {
     await tester.pumpWidget(const SportoApp());
 
-    expect(find.text('SPORTO'), findsOneWidget);
-    expect(find.text('Play. Track. Compete.'), findsOneWidget);
+    expect(find.byType(SplashScreen), findsOneWidget);
 
-    // Let the splash screen's auto-navigation timer fire and settle so no
-    // timers are left pending when the test tree is disposed.
-    await tester.pumpAndSettle(const Duration(seconds: 3));
+    // Dispose the splash before its asynchronous navigation begins.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
   });
 }

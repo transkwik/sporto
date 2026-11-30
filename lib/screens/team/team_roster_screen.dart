@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
-import '../../models/team_info.dart';
 import 'add_players_screen.dart';
 import 'widgets/team_roster_card.dart';
 
@@ -24,7 +23,6 @@ class TeamRosterScreen extends StatefulWidget {
 
 class _TeamRosterScreenState extends State<TeamRosterScreen> {
   late Map<String, dynamic> _team;
-  bool _isFetching = false;
 
   @override
   void initState() {
@@ -37,7 +35,6 @@ class _TeamRosterScreenState extends State<TeamRosterScreen> {
     final teamId = _team['id'] as int?;
     if (teamId == null) return;
 
-    if (mounted) setState(() => _isFetching = true);
     try {
       final response = await UserApis().getTeamDetails(teamId);
       if (response != null && response['success'] == true) {
@@ -67,10 +64,7 @@ class _TeamRosterScreenState extends State<TeamRosterScreen> {
           });
         }
       }
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _isFetching = false);
-    }
+    } catch (_) {}
   }
 
   void _openCreateTeam(BuildContext context) async {

@@ -15,8 +15,11 @@ class MyPrizesProvider extends ChangeNotifier {
 
   String? _error;
   String? get error => _error;
+  int? _tournamentId;
+  int _requestVersion = 0;
 
-  /// 0 = all, 1 = pending, 2 = processing, 3 = credited, 4 = failed.
+  /// 0 = all, 1 = pending, 2 = processing, 3 = credited,
+  /// 4 = failed, 5 = needs review, 6 = cancelled.
   int _filter = 0;
   int get filter => _filter;
 
@@ -27,7 +30,9 @@ class MyPrizesProvider extends ChangeNotifier {
   }
 
   /// Clears previous data (e.g. from another login) and loads from page 1.
-  void reset() {
+  void reset({int? tournamentId}) {
+    _requestVersion++;
+    _tournamentId = tournamentId;
     _prizes = [];
     _error = null;
     _filter = 0;
@@ -37,6 +42,7 @@ class MyPrizesProvider extends ChangeNotifier {
   /// Loads every page so the totals above the list are complete.
   /// With [refresh] the current list stays visible (pull-to-refresh).
   Future<void> fetchMyPrizes({bool refresh = false}) async {
+    final requestVersion = ++_requestVersion;
     if (!refresh) {
       _isLoading = true;
       _error = null;
@@ -50,7 +56,12 @@ class MyPrizesProvider extends ChangeNotifier {
 
     try {
       do {
-        final res = await UserApis().getMyPrizes(page, _perPage);
+        if (requestVersion != _requestVersion) return;
+        final res = await UserApis().getMyPrizes(
+          page,
+          _perPage,
+          tournamentId: _tournamentId,
+        );
         if (res is! Map) {
           error = 'Unexpected response from server.';
           break;
@@ -76,13 +87,16 @@ class MyPrizesProvider extends ChangeNotifier {
         }
 
         final meta = res['meta'];
-        lastPage = meta is Map ? (int.tryParse(meta['last_page']?.toString() ?? '') ?? 1) : 1;
+        lastPage = meta is Map
+            ? (int.tryParse(meta['last_page']?.toString() ?? '') ?? 1)
+            : 1;
         page++;
       } while (page <= lastPage && page <= _maxPages);
     } catch (_) {
       error = 'Something went wrong. Please try again.';
     }
 
+    if (requestVersion != _requestVersion) return;
     _isLoading = false;
     if (error != null && all.isEmpty) {
       // On a failed refresh keep the old list, otherwise show the error.
@@ -97,17 +111,22 @@ class MyPrizesProvider extends ChangeNotifier {
 
   // ── Derived values ─────────────────────────────────────────────────────
 
-  int count(PayoutStatus s) => _prizes.where((p) => PrizeUtils.status(p) == s).length;
+  int count(PayoutStatus s) =>
+      _prizes.where((p) => PrizeUtils.status(p) == s).length;
 
-  int get teamPrizeCount => _prizes.where((p) => !PrizeUtils.isIndividual(p)).length;
+  int get teamPrizeCount =>
+      _prizes.where((p) => !PrizeUtils.isIndividual(p)).length;
 
   int get individualCount => _prizes.where(PrizeUtils.isIndividual).length;
 
-  String get currency => _prizes.isNotEmpty ? PrizeUtils.currency(_prizes.first) : 'INR';
+  String get currency =>
+      _prizes.isNotEmpty ? PrizeUtils.currency(_prizes.first) : 'INR';
 
   /// Sums only payouts in the main currency so mixed currencies never add up.
   double _sum(bool Function(PayoutStatus) test) => _prizes
-      .where((p) => PrizeUtils.currency(p) == currency && test(PrizeUtils.status(p)))
+      .where(
+        (p) => PrizeUtils.currency(p) == currency && test(PrizeUtils.status(p)),
+      )
       .fold<double>(0, (a, p) => a + PrizeUtils.amount(p));
 
   double get creditedAmount => _sum((s) => s == PayoutStatus.credited);
@@ -121,6 +140,8 @@ class MyPrizesProvider extends ChangeNotifier {
       2 => PayoutStatus.processing,
       3 => PayoutStatus.credited,
       4 => PayoutStatus.failed,
+      5 => PayoutStatus.needsReview,
+      6 => PayoutStatus.cancelled,
       _ => null,
     };
     if (only == null) return _prizes;

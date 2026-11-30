@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:sporto/core/apiServices/user_api.dart';
-import 'package:sporto/core/apiServices/api_helpers.dart';
 import 'package:get_storage/get_storage.dart';
 
 void main() async {

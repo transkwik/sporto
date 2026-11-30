@@ -13,25 +13,6 @@
 // ═════════════════════════════════════════════════════════════════════
 
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../../core/constants/app_colors.dart';
-import '../../core/widgets/glass_back_button.dart';
-import '../../core/apiServices/user_api.dart';
-import '../home/providers/home_provider.dart';
-import 'stadium_check_in_screen.dart';
-import 'predictor_leaderboard_screen.dart';
-import 'widgets/batsman_stats_table.dart';
-import 'widgets/bowler_stats_table.dart';
-import 'widgets/fan_reactions_row.dart';
-import 'widgets/live_score_panel.dart';
-import 'widgets/match_status_pills.dart';
-import 'widgets/outline_action_button.dart';
-import 'widgets/predict_earn_card.dart';
-import 'widgets/predictor_challenge_button.dart';
-import 'widgets/predictor_sheet.dart';
-import 'widgets/sporto_hype_meter_card.dart';
-import 'widgets/team_matchup_row.dart';
-import 'widgets/view_bracket_tile.dart';
 
 class _ScorecardTab extends StatefulWidget {
   const _ScorecardTab({

@@ -6,13 +6,26 @@ class MatchDataParser {
   MatchDataParser._();
 
   static const List<String> _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   /// Team on side [isA] (`team_a` / `team_b`). Falls back to the `teams`
   /// list and finally to the bracket source label ("Winner of Match 4029").
-  static ({String name, String? id}) team(Map<String, dynamic> m, {required bool isA}) {
+  static ({String name, String? id}) team(
+    Map<String, dynamic> m, {
+    required bool isA,
+  }) {
     final direct = m[isA ? 'team_a' : 'team_b'];
     if (direct is Map && direct['name'] != null) {
       return (name: direct['name'].toString(), id: direct['id']?.toString());
@@ -37,8 +50,31 @@ class MatchDataParser {
     return (name: 'TBD', id: null);
   }
 
-  /// Score ("51/0") and overs ("3.0") of a team from `scoring.score.teams`.
-  static ({String score, String overs, bool hasData}) score(Map<String, dynamic> m, String? teamId) {
+  /// Score ("51/0") and overs ("3.0") from the match-list summary.
+  static ({String score, String overs, bool hasData}) score(
+    Map<String, dynamic> m,
+    String? teamId,
+  ) {
+    final summary = m['score_summary'];
+    if (summary is Map && teamId != null) {
+      final a = m['team_a'];
+      final b = m['team_b'];
+      final side = a is Map && a['id']?.toString() == teamId
+          ? 'team_a'
+          : b is Map && b['id']?.toString() == teamId
+          ? 'team_b'
+          : null;
+      final row = side == null ? null : summary[side];
+      if (row is Map && row['score'] != null) {
+        final runs = row['score'].toString();
+        final wickets = row['wickets']?.toString();
+        return (
+          score: wickets == null ? runs : '$runs/$wickets',
+          overs: row['overs']?.toString() ?? '',
+          hasData: true,
+        );
+      }
+    }
     final teamsScore = m['scoring']?['score']?['teams'];
     if (teamId != null && teamsScore is Map && teamsScore[teamId] is Map) {
       final s = teamsScore[teamId] as Map;
@@ -50,7 +86,7 @@ class MatchDataParser {
         hasData: true,
       );
     }
-    return (score: '0/0', overs: '', hasData: false);
+    return (score: '—', overs: '', hasData: false);
   }
 
   /// Winner shown on completed cards (never guesses a team).
@@ -74,7 +110,8 @@ class MatchDataParser {
 
   static DateTime? startTime(Map<String, dynamic> m) {
     final s = m['schedule'];
-    final raw = (s is Map ? (s['start_at'] ?? s['scheduled_start_at']) : null)?.toString();
+    final raw = (s is Map ? (s['start_at'] ?? s['scheduled_start_at']) : null)
+        ?.toString();
     return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
   }
 
@@ -134,6 +171,10 @@ class MatchDataParser {
 
   /// "Innings 2" style label for live matches.
   static String liveStatus(Map<String, dynamic> m) {
+    final summary = m['score_summary'];
+    if (summary is Map && summary['current_period'] != null) {
+      return 'Innings ${summary['current_period']}';
+    }
     final scoring = m['scoring'];
     if (scoring is Map && scoring['current_period'] != null) {
       final type = scoring['period_type']?.toString();

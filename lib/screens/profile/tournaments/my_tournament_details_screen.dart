@@ -16,7 +16,8 @@ class MyTournamentDetailsScreen extends StatefulWidget {
   final MyTournamentInfo tournament;
 
   @override
-  State<MyTournamentDetailsScreen> createState() => _MyTournamentDetailsScreenState();
+  State<MyTournamentDetailsScreen> createState() =>
+      _MyTournamentDetailsScreenState();
 }
 
 class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
@@ -25,16 +26,23 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
   Map<String, dynamic>? _apiData;
   List<MyTournamentPlayerStat> _squad = [];
   List<MyTournamentMatchResult> _matches = [];
-  String _playedValue = '0';
-  String _wonValue = '0';
-  String _lostValue = '0';
   String _finalRankValue = '—';
 
   MyTournamentInfo get t => widget.tournament;
 
   static const List<String> _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   @override
@@ -51,13 +59,18 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
     }
 
     final response = await UserApis().getTournamentDetail(tournamentId);
-    if (response != null && response['success'] == true && response['data'] is Map<String, dynamic>) {
+    if (response != null &&
+        response['success'] == true &&
+        response['data'] is Map<String, dynamic>) {
       final data = response['data'] as Map<String, dynamic>;
 
-      final myReg = (data['my_registration'] ?? data['registration']?['my_registration']) as Map<String, dynamic>?;
+      final myReg =
+          (data['my_registration'] ?? data['registration']?['my_registration'])
+              as Map<String, dynamic>?;
       final myTeam = myReg?['team'] as Map<String, dynamic>?;
       final myTeamId = (myReg?['team_id'] ?? myTeam?['id'])?.toString();
-      final myTeamName = (myReg?['team_name'] ?? myTeam?['name'])?.toString() ?? '';
+      final myTeamName =
+          (myReg?['team_name'] ?? myTeam?['name'])?.toString() ?? '';
 
       // Parse Squad from my_registration.team.members
       final membersList = myTeam?['members'] as List<dynamic>? ?? [];
@@ -70,16 +83,14 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
           role: myTeamName.isNotEmpty ? '$roleLabel • $myTeamName' : roleLabel,
           runs: int.tryParse(member['runs']?.toString() ?? '') ?? 0,
           wickets: int.tryParse(member['wickets']?.toString() ?? '') ?? 0,
-          isYou: isCaptain,
+          isYou:
+              myReg?['user_id'] != null &&
+              member['user_id']?.toString() == myReg?['user_id']?.toString(),
         );
       }).toList();
 
       // Parse Matches from matches.items
       final matchesList = data['matches']?['items'] as List<dynamic>? ?? [];
-      int myPlayed = 0;
-      int myWon = 0;
-      int myLost = 0;
-      String? lastMyRound;
 
       _matches = matchesList.map((m) {
         final item = m as Map<String, dynamic>;
@@ -88,50 +99,46 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
         final scoreA = MatchDataParser.score(item, teamA.id);
         final scoreB = MatchDataParser.score(item, teamB.id);
 
-        final roundName = item['round']?['name']?.toString() ??
+        final roundName =
+            item['round']?['name']?.toString() ??
             item['stage']?['name']?.toString() ??
             'Match';
-        final matchNum = item['match_number'] ?? item['match']?['match_number'] ?? '';
-        final statusKey = (item['status_key'] ?? item['match']?['status'])?.toString().toUpperCase() ?? '';
+        final matchNum =
+            item['match_number'] ?? item['match']?['match_number'] ?? '';
+        final statusKey =
+            (item['status_key'] ?? item['match']?['status'])
+                ?.toString()
+                .toUpperCase() ??
+            '';
         final statusLabel = item['status_label']?.toString() ?? 'Upcoming';
 
         String resultPart = statusLabel;
         if (statusKey == 'COMPLETED') {
           final winner = MatchDataParser.winnerName(item);
-          if (winner != 'No result' && winner != 'Match Tied' && winner != 'Match Drawn') {
+          if (winner != 'No result' &&
+              winner != 'Match Tied' &&
+              winner != 'Match Drawn') {
             resultPart = '$winner won';
           } else {
             resultPart = winner;
           }
         }
 
-        // Track stats for user's registered team
-        if (myTeamId != null && (teamA.id == myTeamId || teamB.id == myTeamId)) {
-          lastMyRound = roundName;
-          if (statusKey == 'COMPLETED') {
-            myPlayed++;
-            final winnerId = (item['result']?['winner_team_id'] ?? item['match']?['winner_team_id'])?.toString();
-            if (winnerId != null) {
-              if (winnerId == myTeamId) {
-                myWon++;
-              } else {
-                myLost++;
-              }
-            }
-          }
-        }
-
         final formattedScoreA = scoreA.hasData ? scoreA.score : 'Yet to bat';
         final formattedScoreB = scoreB.hasData ? scoreB.score : 'Yet to bat';
 
-        final matchNumStr = matchNum.toString().isNotEmpty ? 'Match $matchNum' : '';
+        final matchNumStr = matchNum.toString().isNotEmpty
+            ? 'Match $matchNum'
+            : '';
         final labelParts = [
           if (roundName.isNotEmpty) roundName,
           if (matchNumStr.isNotEmpty) matchNumStr,
         ];
 
         return MyTournamentMatchResult(
-          matchLabel: labelParts.isNotEmpty ? labelParts.join(' — ') : resultPart,
+          matchLabel: labelParts.isNotEmpty
+              ? labelParts.join(' — ')
+              : resultPart,
           teamA: teamA.name,
           teamB: teamB.name,
           scoreA: formattedScoreA,
@@ -140,37 +147,22 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
         );
       }).toList();
 
-      // Compute Played / Won / Lost / Final Rank
-      if (myTeamId != null && myPlayed > 0) {
-        _playedValue = '$myPlayed';
-        _wonValue = '$myWon';
-        _lostValue = '$myLost';
-      } else {
-        final totalMatches = data['match_summary']?['total'] ?? matchesList.length;
-        final completedMatches = data['match_summary']?['completed'] ?? 0;
-        _playedValue = '$totalMatches';
-        _wonValue = '$completedMatches';
-        _lostValue = '0';
-      }
-
+      // The detail endpoint only includes a short match preview. A team record
+      // cannot be derived from it without misreporting played, won, and lost.
       final resultMap = data['result'] as Map<String, dynamic>?;
-      final winnerTeamId = (resultMap?['winner'] is Map
-              ? resultMap!['winner']['team_id']
-              : null)
-          ?.toString();
-      final runnerUpTeamId = (resultMap?['runner_up'] is Map
-              ? resultMap!['runner_up']['team_id']
-              : null)
-          ?.toString();
+      final winnerTeamId =
+          (resultMap?['winner'] is Map ? resultMap!['winner']['team_id'] : null)
+              ?.toString();
+      final runnerUpTeamId =
+          (resultMap?['runner_up'] is Map
+                  ? resultMap!['runner_up']['team_id']
+                  : null)
+              ?.toString();
 
       if (myTeamId != null && winnerTeamId == myTeamId) {
         _finalRankValue = '#1';
       } else if (myTeamId != null && runnerUpTeamId == myTeamId) {
         _finalRankValue = '#2';
-      } else if (lastMyRound != null && lastMyRound!.toLowerCase().contains('semi')) {
-        _finalRankValue = 'SF';
-      } else if (lastMyRound != null && lastMyRound!.isNotEmpty) {
-        _finalRankValue = lastMyRound!;
       } else {
         _finalRankValue = '—';
       }
@@ -194,14 +186,22 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
 
   String _resolveDateRange() {
     final dates = _apiData?['tournament']?['dates'] as Map<String, dynamic>?;
-    final startRaw = (dates?['tournament_start_at'] ?? _apiData?['tournament_start_at'])?.toString();
-    final endRaw = (dates?['tournament_end_at'] ?? _apiData?['tournament_end_at'])?.toString();
+    final startRaw =
+        (dates?['tournament_start_at'] ?? _apiData?['tournament_start_at'])
+            ?.toString();
+    final endRaw =
+        (dates?['tournament_end_at'] ?? _apiData?['tournament_end_at'])
+            ?.toString();
 
-    final startDt = startRaw != null ? DateTime.tryParse(startRaw)?.toLocal() : null;
+    final startDt = startRaw != null
+        ? DateTime.tryParse(startRaw)?.toLocal()
+        : null;
     final endDt = endRaw != null ? DateTime.tryParse(endRaw)?.toLocal() : null;
 
     if (startDt != null && endDt != null) {
-      if (startDt.year == endDt.year && startDt.month == endDt.month && startDt.day == endDt.day) {
+      if (startDt.year == endDt.year &&
+          startDt.month == endDt.month &&
+          startDt.day == endDt.day) {
         return '${_months[startDt.month - 1]} ${startDt.day}, ${startDt.year}';
       }
       return '${_months[startDt.month - 1]} ${startDt.day} – ${_months[endDt.month - 1]} ${endDt.day}, ${endDt.year}';
@@ -221,7 +221,9 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
           break;
         }
       }
-      primary ??= venues.first is Map<String, dynamic> ? venues.first as Map<String, dynamic> : null;
+      primary ??= venues.first is Map<String, dynamic>
+          ? venues.first as Map<String, dynamic>
+          : null;
       if (primary != null) {
         final vName = primary['venue_name']?.toString() ?? '';
         final vLoc = primary['location']?.toString() ?? '';
@@ -230,7 +232,8 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
         if (vLoc.isNotEmpty) return vLoc;
       }
     }
-    final topLoc = _apiData?['location']?.toString() ??
+    final topLoc =
+        _apiData?['location']?.toString() ??
         _apiData?['tournament']?['location']?.toString() ??
         '';
     if (topLoc.isNotEmpty) return topLoc;
@@ -240,7 +243,9 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
   String _resolveChampionTeam() {
     final winner = _apiData?['result']?['winner'];
     if (winner is Map) {
-      return winner['team_name']?.toString() ?? winner['name']?.toString() ?? '';
+      return winner['team_name']?.toString() ??
+          winner['name']?.toString() ??
+          '';
     }
     if (winner is String) {
       return winner;
@@ -265,7 +270,10 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
   }
 
   String _resolvePrizeAmount() {
-    final raw = _apiData?['prize_amount'] ?? _apiData?['tournament']?['prize_amount'] ?? 0;
+    final raw =
+        _apiData?['prize_amount'] ??
+        _apiData?['tournament']?['prize_amount'] ??
+        0;
     return _formatIndianCurrency(raw);
   }
 
@@ -273,7 +281,9 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
     final prizes = _apiData?['prizes'];
     if (prizes is List && prizes.isNotEmpty) {
       final firstPrize = prizes.first;
-      if (firstPrize is Map && firstPrize['title'] != null && firstPrize['amount'] != null) {
+      if (firstPrize is Map &&
+          firstPrize['title'] != null &&
+          firstPrize['amount'] != null) {
         return 'Total Prize Pool • ${firstPrize['title']}: ${_formatIndianCurrency(firstPrize['amount'])}';
       }
     }
@@ -289,7 +299,9 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.authBackgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: AppColors.authBackgroundGradient,
+        ),
         child: SafeArea(
           child: Column(
             children: [
@@ -311,9 +323,18 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
                 ),
               ),
               if (_isLoading)
-                const Expanded(child: Center(child: CircularProgressIndicator()))
+                const Expanded(
+                  child: Center(child: CircularProgressIndicator()),
+                )
               else if (_apiData == null)
-                Expanded(child: Center(child: Text("Failed to load details", style: GoogleFonts.quicksand(color: Colors.white))))
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      "Failed to load details",
+                      style: GoogleFonts.quicksand(color: Colors.white),
+                    ),
+                  ),
+                )
               else
                 Expanded(
                   child: ListView(
@@ -328,23 +349,48 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          Expanded(child: TournamentStatBox(value: _playedValue, label: 'Played')),
+                          Expanded(
+                            child: TournamentStatBox(
+                              value: '—',
+                              label: 'Played',
+                            ),
+                          ),
                           const SizedBox(width: 8),
-                          Expanded(child: TournamentStatBox(value: _wonValue, label: 'Won')),
+                          Expanded(
+                            child: TournamentStatBox(value: '—', label: 'Won'),
+                          ),
                           const SizedBox(width: 8),
-                          Expanded(child: TournamentStatBox(value: _lostValue, label: 'Lost')),
+                          Expanded(
+                            child: TournamentStatBox(value: '—', label: 'Lost'),
+                          ),
                           const SizedBox(width: 8),
-                          Expanded(child: TournamentStatBox(value: _finalRankValue, label: 'Final Rank')),
+                          Expanded(
+                            child: TournamentStatBox(
+                              value: _finalRankValue,
+                              label: 'Final Rank',
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      _PrizeBar(amount: _resolvePrizeAmount(), caption: _resolvePrizeCaption()),
+                      _PrizeBar(
+                        amount: _resolvePrizeAmount(),
+                        caption: _resolvePrizeCaption(),
+                      ),
                       const SizedBox(height: 20),
                       Row(
                         children: [
-                          _TabLabel(label: 'Squad Performance', selected: _tab == 0, onTap: () => setState(() => _tab = 0)),
+                          _TabLabel(
+                            label: 'Squad Performance',
+                            selected: _tab == 0,
+                            onTap: () => setState(() => _tab = 0),
+                          ),
                           const SizedBox(width: 22),
-                          _TabLabel(label: 'Match Results', selected: _tab == 1, onTap: () => setState(() => _tab = 1)),
+                          _TabLabel(
+                            label: 'Match Results',
+                            selected: _tab == 1,
+                            onTap: () => setState(() => _tab = 1),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 14),
@@ -380,7 +426,11 @@ class _MyTournamentDetailsScreenState extends State<MyTournamentDetailsScreen> {
 }
 
 class _TabLabel extends StatelessWidget {
-  const _TabLabel({required this.label, required this.selected, required this.onTap});
+  const _TabLabel({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;
@@ -448,24 +498,38 @@ class _SummaryCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: GoogleFonts.quicksand(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               Text(
                 dateRange,
-                style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12.5),
+                style: GoogleFonts.quicksand(
+                  color: Colors.white54,
+                  fontSize: 12.5,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.location_on_outlined, color: Colors.white54, size: 14),
+              const Icon(
+                Icons.location_on_outlined,
+                color: Colors.white54,
+                size: 14,
+              ),
               const SizedBox(width: 3),
               Expanded(
                 child: Text(
                   location,
-                  style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 13),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white54,
+                    fontSize: 13,
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -483,7 +547,11 @@ class _SummaryCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.emoji_events_rounded, color: AppColors.amberAccent, size: 22),
+                  const Icon(
+                    Icons.emoji_events_rounded,
+                    color: AppColors.amberAccent,
+                    size: 22,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -501,7 +569,11 @@ class _SummaryCard extends StatelessWidget {
                           championTeam,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.quicksand(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+                          style: GoogleFonts.quicksand(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ],
                     ),
@@ -544,21 +616,36 @@ class _PrizeBar extends StatelessWidget {
               children: [
                 Text(
                   'Prize Money Earned',
-                  style: GoogleFonts.quicksand(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   caption,
-                  style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white54,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
           ),
-          const Icon(Icons.emoji_events_rounded, color: AppColors.amberAccent, size: 20),
+          const Icon(
+            Icons.emoji_events_rounded,
+            color: AppColors.amberAccent,
+            size: 20,
+          ),
           const SizedBox(width: 6),
           Text(
             amount,
-            style: GoogleFonts.quicksand(color: AppColors.amberAccent, fontSize: 18, fontWeight: FontWeight.w800),
+            style: GoogleFonts.quicksand(
+              color: AppColors.amberAccent,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ],
       ),
@@ -577,80 +664,109 @@ class _MatchResultCard extends StatelessWidget {
     return GestureDetector(
       onTap: onView,
       child: Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E2128),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      match.teamA,
-                      style: GoogleFonts.quicksand(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      match.scoreA,
-                      style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 13.5),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                'Vs',
-                style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      match.teamB,
-                      textAlign: TextAlign.right,
-                      style: GoogleFonts.quicksand(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      match.scoreB,
-                      style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 13.5),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  match.matchLabel,
-                  style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12.5),
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'View Results',
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12.5, fontWeight: FontWeight.w600),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E2128),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        match.teamA,
+                        style: GoogleFonts.quicksand(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        match.scoreA,
+                        style: GoogleFonts.quicksand(
+                          color: Colors.white54,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ],
                   ),
-                  const Icon(Icons.chevron_right_rounded, color: Colors.white54, size: 18),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
+                ),
+                Text(
+                  'Vs',
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white38,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        match.teamB,
+                        textAlign: TextAlign.right,
+                        style: GoogleFonts.quicksand(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        match.scoreB,
+                        style: GoogleFonts.quicksand(
+                          color: Colors.white54,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    match.matchLabel,
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'View Results',
+                      style: GoogleFonts.quicksand(
+                        color: Colors.white54,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Colors.white54,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -288,8 +288,9 @@ class BankProvider extends ChangeNotifier {
   /// Prefers specific validation messages over the generic one.
   static String? _responseError(dynamic res, String fallback) {
     if (res is! Map) return 'Unexpected response from server.';
-    if (res['session_expired'] == true)
+    if (res['session_expired'] == true) {
       return 'Your session has expired. Please log in again.';
+    }
     if (res['error'] != null) return res['error'].toString();
     if (res['success'] != true) {
       return BankUtils.firstValidationMessage(res['errors']) ??

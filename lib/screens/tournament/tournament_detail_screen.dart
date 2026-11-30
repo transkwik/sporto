@@ -10,6 +10,7 @@ import 'widgets/award_box.dart';
 import 'widgets/format_info_box.dart';
 import 'widgets/prize_rank_row.dart';
 import 'widgets/tournament_stat_box.dart';
+import '../Matches/Stats_Batting/integrated_tournament_stats_screen.dart';
 
 String _formatDate(String? dateStr) {
   if (dateStr == null) return 'TBD';
@@ -131,14 +132,18 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
               final kickoffLabel = () {
                 try {
                   if (t['tournament_start_at'] == null) return 'TBD';
-                  return DateFormat('d MMM').format(DateTime.parse(t['tournament_start_at']));
+                  return DateFormat(
+                    'd MMM',
+                  ).format(DateTime.parse(t['tournament_start_at']));
                 } catch (_) {
                   return 'TBD';
                 }
               }();
 
-              final String? bestBatsmanPrize = t['best_batsman_prize']?.toString();
-              final String? bestBowlerPrize = t['best_bowler_prize']?.toString();
+              final String? bestBatsmanPrize = t['best_batsman_prize']
+                  ?.toString();
+              final String? bestBowlerPrize = t['best_bowler_prize']
+                  ?.toString();
 
               final rawPrizes = t['prizes'] as List<dynamic>? ?? [];
               final visiblePrizes = _showAllPrizes
@@ -203,6 +208,24 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
                             ],
                           ),
                         ),
+                        if ((t['sport'] is Map ? t['sport']['name'] : '')
+                                .toString()
+                                .toLowerCase() ==
+                            'cricket')
+                          TextButton(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => IntegratedTournamentStatsScreen(
+                                  tournamentId: widget.tournamentId,
+                                  initialTournament: t,
+                                ),
+                              ),
+                            ),
+                            child: const Text(
+                              'Stats',
+                              style: TextStyle(color: AppColors.mintGreen),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -358,60 +381,59 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
                     ),
                   ),
                   Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                      child: GestureDetector(
-                        onTap: () {
-                          if (t['my_registration'] != null &&
-                              t['team'] != null) {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => TeamRosterScreen(
-                                  team: t['team'],
-                                  tournament: t,
-                                ),
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                    child: GestureDetector(
+                      onTap: () {
+                        if (t['my_registration'] != null && t['team'] != null) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TeamRosterScreen(
+                                team: t['team'],
+                                tournament: t,
                               ),
-                            );
-                          } else {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => SelectTeamScreen(tournament: t),
-                              ),
-                            );
-                          }
-                        },
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 20),
-                          width: double.infinity,
-                          height: 54,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            gradient: AppColors.bannerGradient,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                t['my_registration'] != null
-                                    ? 'View My Team'
-                                    : 'Create Team',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Icon(
-                                Icons.arrow_forward_rounded,
+                            ),
+                          );
+                        } else {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => SelectTeamScreen(tournament: t),
+                            ),
+                          );
+                        }
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 20),
+                        width: double.infinity,
+                        height: 54,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          gradient: AppColors.bannerGradient,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              t['my_registration'] != null
+                                  ? 'View My Team'
+                                  : 'Create Team',
+                              style: const TextStyle(
                                 color: Colors.white,
-                                size: 18,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(
+                              Icons.arrow_forward_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                          ],
                         ),
                       ),
                     ),
+                  ),
                 ],
               );
             },
@@ -431,10 +453,12 @@ class _HeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final stage = t['tournament_type']?['name'] ?? 'Tournament';
     final dateLabel = _formatDate(t['tournament_start_at']);
-    final teamA = t['featured_team_a']?.toString() ??
+    final teamA =
+        t['featured_team_a']?.toString() ??
         t['team_a']?['name']?.toString() ??
         'TBD';
-    final teamB = t['featured_team_b']?.toString() ??
+    final teamB =
+        t['featured_team_b']?.toString() ??
         t['team_b']?['name']?.toString() ??
         'TBD';
     final matchPrize = t['prize_amount'] != null

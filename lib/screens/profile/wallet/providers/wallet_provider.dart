@@ -13,6 +13,7 @@ class WalletProvider extends ChangeNotifier {
   List<Map<String, dynamic>> _transactions = [];
   bool _isLoading = false;
   String? _error;
+  int _generation = 0;
 
   bool get isLoading => _isLoading;
   String? get error => _error;
@@ -22,13 +23,21 @@ class WalletProvider extends ChangeNotifier {
   String get balanceLabel =>
       _balance == null ? '—' : PrizeUtils.formatMoney(_balance!, _currency);
 
+  /// Header balance without loading the transaction history.
+  Future<void> fetchBalanceOnly() async {
+    final error = await _loadBalance();
+    if (error == null) notifyListeners();
+  }
+
   /// Clears data left from a previous login and shows the loader.
   void reset() {
+    _generation++;
     _balance = null;
     _currency = 'INR';
     _transactions = [];
     _error = null;
-    _isLoading = true;
+    _isLoading = false;
+    notifyListeners();
   }
 
   /// Loads balance and every page of transactions. With [refresh] the current
@@ -47,7 +56,9 @@ class WalletProvider extends ChangeNotifier {
     _isLoading = false;
     if (balanceError != null && txnError != null) {
       // Everything failed: keep old content on a refresh, otherwise show the error.
-      if (!refresh || (_balance == null && _transactions.isEmpty)) _error = txnError;
+      if (!refresh || (_balance == null && _transactions.isEmpty)) {
+        _error = txnError;
+      }
     } else {
       _error = null;
     }
@@ -56,6 +67,7 @@ class WalletProvider extends ChangeNotifier {
 
   /// Returns an error message, or null on success.
   Future<String?> _loadBalance() async {
+    final generation = _generation;
     try {
       final res = await UserApis().getWallet();
       final error = _responseError(res, 'Could not load wallet balance.');
@@ -63,6 +75,7 @@ class WalletProvider extends ChangeNotifier {
       final data = res['data'];
       final value = data is Map ? PrizeUtils.parseNum(data['balance']) : null;
       if (value == null) return 'Wallet balance is not available.';
+      if (generation != _generation) return null;
       _balance = value;
       _currency = (PrizeUtils.text(data['currency']) ?? 'INR').toUpperCase();
       return null;
@@ -72,6 +85,7 @@ class WalletProvider extends ChangeNotifier {
   }
 
   Future<String?> _loadTransactions() async {
+    final generation = _generation;
     final all = <Map<String, dynamic>>[];
     String? error;
     int page = 1;
@@ -90,7 +104,9 @@ class WalletProvider extends ChangeNotifier {
           }
         }
         final meta = res['meta'];
-        lastPage = meta is Map ? (int.tryParse(meta['last_page']?.toString() ?? '') ?? 1) : 1;
+        lastPage = meta is Map
+            ? (int.tryParse(meta['last_page']?.toString() ?? '') ?? 1)
+            : 1;
         page++;
       } while (page <= lastPage && page <= _maxPages);
     } catch (_) {
@@ -98,6 +114,7 @@ class WalletProvider extends ChangeNotifier {
     }
 
     // Keep whatever loaded if a later page failed.
+    if (generation != _generation) return null;
     if (error == null || all.isNotEmpty) {
       _transactions = all;
       return null;
@@ -107,7 +124,9 @@ class WalletProvider extends ChangeNotifier {
 
   static String? _responseError(dynamic res, String fallback) {
     if (res is! Map) return 'Unexpected response from server.';
-    if (res['session_expired'] == true) return 'Your session has expired. Please log in again.';
+    if (res['session_expired'] == true) {
+      return 'Your session has expired. Please log in again.';
+    }
     if (res['error'] != null) return res['error'].toString();
     if (res['success'] != true) return res['message']?.toString() ?? fallback;
     return null;

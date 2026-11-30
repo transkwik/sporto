@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/widgets/glass_back_button.dart';
 import '../team/team_roster_screen.dart';
 import 'widgets/payment_success_card.dart';
 

@@ -118,7 +118,7 @@ class _SplashScreenState extends State<SplashScreen>
     parent: _introController,
     curve: const Interval(0.05, 0.92, curve: Curves.easeInOut),
   );
-  var accessToken;
+  dynamic accessToken;
   @override
   void initState() {
     super.initState();
@@ -156,7 +156,7 @@ class _SplashScreenState extends State<SplashScreen>
       log("Init error: $e");
 
       if (!mounted) return;
-      
+
       if (_navigated) return;
       _navigated = true;
 
@@ -165,6 +165,7 @@ class _SplashScreenState extends State<SplashScreen>
 
       // ✅ Show message AFTER navigation
       Future.delayed(const Duration(milliseconds: 300), () {
+        if (!mounted) return;
         MCP.showMessage(context, "Something went wrong");
       });
     }
@@ -176,7 +177,7 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> handleNavigation() async {
     if (_navigated) return;
     _navigated = true;
-    
+
     final provider = Provider.of<AuthProvider>(context, listen: false);
 
     try {
@@ -238,6 +239,7 @@ class _SplashScreenState extends State<SplashScreen>
       Get.offAll(() => LoginScreen());
 
       Future.delayed(const Duration(milliseconds: 300), () {
+        if (!mounted) return;
         MCP.showMessage(
           context,
           check?['error'] ?? "Unable to fetch user details",
@@ -249,6 +251,7 @@ class _SplashScreenState extends State<SplashScreen>
       Get.offAll(() => LoginScreen());
 
       Future.delayed(const Duration(milliseconds: 300), () {
+        if (!mounted) return;
         MCP.showMessage(context, "Server error, please try again");
       });
     }

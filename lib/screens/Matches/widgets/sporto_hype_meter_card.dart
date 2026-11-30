@@ -16,8 +16,8 @@ class SportoHypeMeterCard extends StatelessWidget {
 
   final String teamAName;
   final String teamBName;
-  final int teamAPercent;
-  final int teamBPercent;
+  final int? teamAPercent;
+  final int? teamBPercent;
   final VoidCallback? onCheer;
 
   @override
@@ -25,12 +25,19 @@ class SportoHypeMeterCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 22),
-      decoration: BoxDecoration(gradient: AppColors.liveScorePanelGradient, borderRadius: BorderRadius.circular(22)),
+      decoration: BoxDecoration(
+        gradient: AppColors.liveScorePanelGradient,
+        borderRadius: BorderRadius.circular(22),
+      ),
       child: Column(
         children: [
           const Text(
             'Sporto Hype Meter',
-            style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 20),
           Row(
@@ -39,21 +46,44 @@ class SportoHypeMeterCard extends StatelessWidget {
                 child: Text(
                   teamAName,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              const Text('Hype', style: TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w600)),
+              const Text(
+                'Hype',
+                style: TextStyle(
+                  color: Colors.white54,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               Expanded(
                 child: Text(
                   teamBName,
                   textAlign: TextAlign.right,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
+          if (teamAPercent == null || teamBPercent == null)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text(
+                'No votes yet',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
           SizedBox(
             height: 62,
             child: Stack(
@@ -61,7 +91,10 @@ class SportoHypeMeterCard extends StatelessWidget {
               children: [
                 Container(
                   height: 10,
-                  decoration: BoxDecoration(gradient: AppColors.hypeMeterBarGradient, borderRadius: BorderRadius.circular(6)),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.hypeMeterBarGradient,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
                 ),
                 GestureDetector(
                   onTap: onCheer,
@@ -74,12 +107,20 @@ class SportoHypeMeterCard extends StatelessWidget {
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 2),
                       boxShadow: [
-                        BoxShadow(color: AppColors.hypePink.withValues(alpha: 0.5), blurRadius: 18, spreadRadius: 1),
+                        BoxShadow(
+                          color: AppColors.hypePink.withValues(alpha: 0.5),
+                          blurRadius: 18,
+                          spreadRadius: 1,
+                        ),
                       ],
                     ),
                     child: const Text(
                       'Cheer',
-                      style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -90,13 +131,21 @@ class SportoHypeMeterCard extends StatelessWidget {
           Row(
             children: [
               Text(
-                '$teamAPercent%',
-                style: const TextStyle(color: AppColors.primary, fontSize: 13, fontWeight: FontWeight.w700),
+                teamAPercent == null ? '—' : '$teamAPercent%',
+                style: const TextStyle(
+                  color: AppColors.primary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Spacer(),
               Text(
-                '$teamBPercent%',
-                style: const TextStyle(color: AppColors.hypePink, fontSize: 13, fontWeight: FontWeight.w700),
+                teamBPercent == null ? '—' : '$teamBPercent%',
+                style: const TextStyle(
+                  color: AppColors.hypePink,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),

@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-enum PayoutStatus { pending, processing, credited, failed }
+enum PayoutStatus {
+  pending,
+  processing,
+  credited,
+  needsReview,
+  failed,
+  cancelled,
+}
 
 /// Helpers for reading prize payout JSON (`GET user/prizes/my-prizes`) straight
 /// from the response maps, without a model class. Every getter tolerates
@@ -91,7 +98,12 @@ class PrizeUtils {
 
   static String formatAmount(Map p) => formatMoney(amount(p), currency(p));
 
-  static String reference(Map p) => 'PAYOUT-${id(p)}';
+  static String reference(Map p) {
+    final payoutId = text(p['payout_id']);
+    if (payoutId != null) return 'PAYOUT-$payoutId';
+    final awardId = text(p['award_id']);
+    return awardId == null ? '' : 'AWARD-$awardId';
+  }
 
   // ── Status ─────────────────────────────────────────────────────────────
 
@@ -103,11 +115,16 @@ class PrizeUtils {
       case 'PAID':
       case 'SUCCESS':
       case 'COMPLETED':
-        return PayoutStatus.credited;
+        return p['is_wallet_credited'] == true
+            ? PayoutStatus.credited
+            : PayoutStatus.needsReview;
+      case 'NEEDS_REVIEW':
+        return PayoutStatus.needsReview;
       case 'FAILED':
       case 'REJECTED':
-      case 'CANCELLED':
         return PayoutStatus.failed;
+      case 'CANCELLED':
+        return PayoutStatus.cancelled;
       case 'PROCESSING':
         return PayoutStatus.processing;
       default:
@@ -125,7 +142,9 @@ class PrizeUtils {
             : prettify(raw),
       PayoutStatus.processing => 'Processing',
       PayoutStatus.credited => 'Credited',
+      PayoutStatus.needsReview => 'Needs Review',
       PayoutStatus.failed => 'Failed',
+      PayoutStatus.cancelled => 'Cancelled',
     };
   }
 

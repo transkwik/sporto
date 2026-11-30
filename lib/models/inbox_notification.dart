@@ -1,5 +1,3 @@
-import 'package:flutter/material.dart';
-
 enum InboxCategory { matches, teams, tournaments, payments }
 
 enum InboxKind {

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../core/constants/app_colors.dart';
 import 'widgets/batsman_stats_table.dart';
 import 'widgets/bowler_stats_table.dart';
 import 'widgets/fan_reactions_row.dart';
 import 'widgets/live_score_panel.dart';
 import 'widgets/match_status_pills.dart';
 import 'widgets/outline_action_button.dart';
-import 'widgets/predict_earn_card.dart';
 import 'widgets/predictor_challenge_button.dart';
 import 'widgets/sporto_hype_meter_card.dart';
 import 'widgets/team_matchup_row.dart';
@@ -35,6 +35,13 @@ class LiveTab extends StatelessWidget {
     required this.onStadiumCheckIn,
     required this.onPredictorLeaderboard,
     required this.onPredictorSheet,
+    required this.onLike,
+    required this.onFire,
+    required this.onCheer,
+    this.onViewFixtures,
+    this.teamAPercent,
+    this.teamBPercent,
+    this.availability,
   });
 
   final String roundLabel;
@@ -56,6 +63,13 @@ class LiveTab extends StatelessWidget {
   final VoidCallback onStadiumCheckIn;
   final VoidCallback onPredictorLeaderboard;
   final VoidCallback onPredictorSheet;
+  final VoidCallback onLike;
+  final VoidCallback onFire;
+  final VoidCallback onCheer;
+  final VoidCallback? onViewFixtures;
+  final int? teamAPercent;
+  final int? teamBPercent;
+  final String? availability;
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +97,13 @@ class LiveTab extends StatelessWidget {
           thisOverBalls: thisOverBalls,
         ),
         const SizedBox(height: 26),
+        if (availability != null && availability != 'COMPLETE') ...[
+          Text(
+            'Player history ${availability!.toLowerCase()}. Scores are from the match engine.',
+            style: const TextStyle(color: Colors.orangeAccent, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+        ],
         const Text(
           'Batsman',
           style: TextStyle(
@@ -117,12 +138,39 @@ class LiveTab extends StatelessWidget {
         FanReactionsRow(
           likeCount: likeCount,
           fireCount: fireCount,
-          onLike: () {},
-          onFire: () {},
+          onLike: onLike,
+          onFire: onFire,
           onShare: () {},
         ),
         const SizedBox(height: 22),
-        PredictEarnCard(teamAName: teamAName, teamBName: teamBName),
+        InkWell(
+          onTap: onPredictorSheet,
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: AppColors.predictCardGradient,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Match Predictions',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'View configured questions and your prediction results',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
         Row(
           children: [
@@ -145,13 +193,14 @@ class LiveTab extends StatelessWidget {
         SportoHypeMeterCard(
           teamAName: teamAName,
           teamBName: teamBName,
-          teamAPercent: 44,
-          teamBPercent: 58,
+          teamAPercent: teamAPercent,
+          teamBPercent: teamBPercent,
+          onCheer: onCheer,
         ),
         const SizedBox(height: 20),
         PredictorChallengeButton(onTap: onPredictorSheet),
         const SizedBox(height: 18),
-        ViewBracketTile(onTap: () {}),
+        if (onViewFixtures != null) ViewBracketTile(onTap: onViewFixtures),
       ],
     );
   }

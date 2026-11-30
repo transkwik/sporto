@@ -23,7 +23,6 @@ class IndividualPlayerAwardCard extends StatelessWidget {
   final double height;
 
   static const Color _gold = Color(0xFFF5B016);
-  static const Color _badgeBg = Color(0xFFFEF5E1);
   static const Color _badgeBorder = Color(0xFFFBDFA0);
   static const Color _btnTop = Color(0xFF78D2FF);
   static const Color _btnBottom = Color(0xFF4DB6EC);

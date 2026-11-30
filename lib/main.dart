@@ -11,6 +11,7 @@ import 'package:sporto/screens/profile/prizes/providers/my_prizes_provider.dart'
 import 'package:sporto/screens/profile/prizes/providers/prize_distribution_provider.dart';
 import 'package:sporto/screens/profile/wallet/providers/wallet_provider.dart';
 import 'package:sporto/screens/profile/bank/providers/bank_provider.dart';
+import 'package:sporto/screens/profile/notifications/providers/notification_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'routes/app_router.dart';
 import 'routes/app_routes.dart';
@@ -33,6 +34,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => PrizeDistributionProvider()),
         ChangeNotifierProvider(create: (_) => WalletProvider()),
         ChangeNotifierProvider(create: (_) => BankProvider()),
+        ChangeNotifierProvider(create: (_) => NotificationProvider()),
       ],
       child: const SportoApp(),
     ),

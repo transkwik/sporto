@@ -9,11 +9,13 @@ import '../auth/providers/auth_provider.dart';
 import 'details/profile_details_screen.dart';
 import 'settings/settings_screen.dart';
 import 'notifications/notifications_screen.dart';
+import 'notifications/providers/notification_provider.dart';
 import 'achievements/my_achievements_screen.dart';
 import 'awards/my_awards_screen.dart';
 import 'prizes/my_prizes_screen.dart';
 import 'fan_tips/my_fan_tips_screen.dart';
 import 'wallet/wallet_transactions_screen.dart';
+import 'wallet/providers/wallet_provider.dart';
 import 'bank/bank_account_screen.dart';
 import '../sponsor/my_sponsorships_screen.dart';
 import 'widgets/championship_journey_card.dart';
@@ -106,6 +108,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         Navigator.of(context).pop(); // remove dialog
 
         if (success) {
+          context.read<WalletProvider>().reset();
+          context.read<NotificationProvider>().reset();
           Navigator.of(
             context,
           ).pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
@@ -122,7 +126,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final authProvider = context.watch<AuthProvider>();
     final userMap =
         authProvider.checkResponse?['user'] as Map<String, dynamic>?;
-    final profileMap = userMap?['profile'] as Map<String, dynamic>?;
+    final directProfile = authProvider.checkResponse?['profile'];
+    final profileMap = directProfile is Map
+        ? Map<String, dynamic>.from(directProfile)
+        : userMap?['profile'] as Map<String, dynamic>?;
 
     final String fullName = profileMap?['full_name'] ?? 'Unknown User';
     final String userId = userMap?['id']?.toString() ?? 'N/A';

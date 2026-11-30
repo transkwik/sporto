@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 
-/// Dark glass row linking out to the full tournament bracket, shown at the
+/// Dark glass row linking out to tournament fixtures, shown at the
 /// bottom of the live match detail screen.
 class ViewBracketTile extends StatelessWidget {
   const ViewBracketTile({super.key, this.onTap});
@@ -24,7 +24,7 @@ class ViewBracketTile extends StatelessWidget {
         child: const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('View full bracket', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500)),
+            Text('View tournament fixtures', style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w500)),
             Icon(Icons.chevron_right_rounded, color: AppColors.amberAccent, size: 22),
           ],
         ),

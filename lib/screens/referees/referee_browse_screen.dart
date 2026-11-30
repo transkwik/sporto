@@ -11,7 +11,7 @@ class RefereeBrowseScreen extends StatelessWidget {
   const RefereeBrowseScreen({
     super.key,
     this.title = 'Book Officials',
-    this.officials = dummyAvailableReferees,
+    this.officials = const [],
     this.draft,
   });
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
@@ -11,6 +12,7 @@ import 'lmatch_detail_screen.dart';
 import 'completed_match_detail_screen.dart';
 import '../../models/completed_match_detail_info.dart';
 import '../profile/notifications/notifications_screen.dart';
+import '../profile/wallet/wallet_transactions_screen.dart';
 import 'widgets/match_feed_card.dart';
 import 'widgets/match_feed_tabs.dart';
 
@@ -25,70 +27,90 @@ class _MatchesScreenState extends State<MatchesScreen> {
   int _selectedCategory = 0;
   int _tabIndex = 0;
   final ScrollController _listScrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+
+  void _refreshMatches(HomeProvider provider) {
+    final sportId = _currentSportId(provider);
+    final search = _searchController.text.trim();
+    provider.fetchLiveMatches(sportId, isRefresh: true, search: search);
+    provider.fetchUpcomingMatches(sportId, isRefresh: true, search: search);
+    provider.fetchAllMatches(sportId, isRefresh: true, search: search);
+  }
 
   @override
   void initState() {
     super.initState();
     _listScrollController.addListener(_onListScroll);
+    _searchController.addListener(() {
+      _searchDebounce?.cancel();
+      _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) _refreshMatches(context.read<HomeProvider>());
+      });
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final provider = context.read<HomeProvider>();
       if (provider.sportsList.isEmpty) {
         await provider.fetchSports();
       }
-      if (provider.sportsList.isNotEmpty) {
-        if (mounted) {
-          final sportId = _selectedCategory == 0 ? '' : provider.sportsList[_selectedCategory - 1]['id'];
-          provider.fetchLiveMatches(sportId, isRefresh: true);
-          provider.fetchUpcomingMatches(sportId, isRefresh: true);
-          provider.fetchAllMatches(sportId, isRefresh: true);
-        }
-      }
+      if (mounted) _refreshMatches(provider);
     });
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
     _listScrollController.dispose();
     super.dispose();
   }
 
   dynamic _currentSportId(HomeProvider provider) {
-    return _selectedCategory == 0 ? '' : provider.sportsList[_selectedCategory - 1]['id'];
+    return _selectedCategory == 0 ||
+            _selectedCategory > provider.sportsList.length
+        ? ''
+        : provider.sportsList[_selectedCategory - 1]['id'];
   }
 
   void _onListScroll() {
     if (!_listScrollController.hasClients) return;
-    if (_listScrollController.position.pixels < _listScrollController.position.maxScrollExtent - 200) {
+    if (_listScrollController.position.pixels <
+        _listScrollController.position.maxScrollExtent - 200) {
       return;
     }
 
     final provider = context.read<HomeProvider>();
-    if (provider.sportsList.isEmpty) return;
     final sportId = _currentSportId(provider);
+    final search = _searchController.text.trim();
 
     if (_tabIndex == 0) {
-      if (!provider.isFetchingLiveMatches && !provider.isFetchingMoreLiveMatches) {
-        provider.fetchLiveMatches(sportId, isRefresh: false);
+      if (!provider.isFetchingLiveMatches &&
+          !provider.isFetchingMoreLiveMatches) {
+        provider.fetchLiveMatches(sportId, isRefresh: false, search: search);
       }
     } else if (_tabIndex == 1) {
-      if (!provider.isFetchingUpcomingMatches && !provider.isFetchingMoreUpcomingMatches) {
-        provider.fetchUpcomingMatches(sportId, isRefresh: false);
+      if (!provider.isFetchingUpcomingMatches &&
+          !provider.isFetchingMoreUpcomingMatches) {
+        provider.fetchUpcomingMatches(
+          sportId,
+          isRefresh: false,
+          search: search,
+        );
       }
     } else {
-      if (!provider.isFetchingAllMatches && !provider.isFetchingMoreAllMatches) {
-        provider.fetchAllMatches(sportId, isRefresh: false);
+      if (!provider.isFetchingAllMatches &&
+          !provider.isFetchingMoreAllMatches) {
+        provider.fetchAllMatches(sportId, isRefresh: false, search: search);
       }
     }
   }
 
   void _openMatchDetail(BuildContext context, Map<String, dynamic> matchData) {
+    final id = int.tryParse(matchData['id']?.toString() ?? '');
+    if (id == null) return;
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => LiveMatchDetailScreen(
-          matchId: matchData['id'] as int? ?? 3665,
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => LiveMatchDetailScreen(matchId: id)),
     );
   }
 
@@ -105,7 +127,8 @@ class _MatchesScreenState extends State<MatchesScreen> {
   /// Maps one `/matches` API item to a feed card. Shared parsing lives in
   /// [MatchDataParser] so live, upcoming and completed tabs stay consistent.
   Widget _buildMatchCard(Map<String, dynamic> matchData) {
-    final sportName = matchData['sport']?['name']?.toString() ?? 'Unknown Sport';
+    final sportName =
+        matchData['sport']?['name']?.toString() ?? 'Unknown Sport';
     final tournamentName = matchData['tournament']?['name'];
     final formatName = matchData['format']?['name'];
 
@@ -126,8 +149,8 @@ class _MatchesScreenState extends State<MatchesScreen> {
     final kind = _tabIndex == 0
         ? MatchFeedKind.live
         : _tabIndex == 1
-            ? MatchFeedKind.upcoming
-            : MatchFeedKind.completed;
+        ? MatchFeedKind.upcoming
+        : MatchFeedKind.completed;
 
     // The live card has no separate overs slot, so fold overs into the score.
     String withOvers(({String score, String overs, bool hasData}) s) =>
@@ -136,7 +159,8 @@ class _MatchesScreenState extends State<MatchesScreen> {
     final String status = switch (kind) {
       MatchFeedKind.live => MatchDataParser.liveStatus(matchData),
       MatchFeedKind.upcoming => MatchDataParser.startsIn(matchData),
-      MatchFeedKind.completed => matchData['status_label']?.toString() ?? 'Completed',
+      MatchFeedKind.completed =>
+        matchData['status_label']?.toString() ?? 'Completed',
     };
 
     final matchInfo = MatchInfo(
@@ -171,9 +195,7 @@ class _MatchesScreenState extends State<MatchesScreen> {
 
   void _selectSport(int index, dynamic sportId, HomeProvider homeProvider) {
     setState(() => _selectedCategory = index);
-    homeProvider.fetchLiveMatches(sportId, isRefresh: true);
-    homeProvider.fetchUpcomingMatches(sportId, isRefresh: true);
-    homeProvider.fetchAllMatches(sportId, isRefresh: true);
+    _refreshMatches(homeProvider);
   }
 
   @override
@@ -217,8 +239,11 @@ class _MatchesScreenState extends State<MatchesScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
           child: HomeHeader(
-            walletBalance: '₹ 500',
-            onAddFunds: () {},
+            onAddFunds: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const WalletTransactionsScreen(),
+              ),
+            ),
             onNotificationsTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const NotificationsScreen()),
@@ -226,16 +251,17 @@ class _MatchesScreenState extends State<MatchesScreen> {
             },
           ),
         ),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(20, 18, 20, 0),
-          child: HomeSearchBar(),
+          child: HomeSearchBar(
+            controller: _searchController,
+            hintText: 'Search matches',
+          ),
         ),
         const SizedBox(height: 22),
         SizedBox(
           height: 84,
-          child: sports.isEmpty
-              ? const Center(child: CircularProgressIndicator(color: AppColors.mintGreen))
-              : ListView.separated(
+          child: ListView.separated(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   scrollDirection: Axis.horizontal,
                   itemCount: sports.length + 1,
@@ -261,7 +287,8 @@ class _MatchesScreenState extends State<MatchesScreen> {
                         'id': category['id'],
                       },
                       selected: _selectedCategory == index,
-                      onTap: () => _selectSport(index, category['id'], homeProvider),
+                      onTap: () =>
+                          _selectSport(index, category['id'], homeProvider),
                     );
                   },
                 ),
@@ -270,8 +297,8 @@ class _MatchesScreenState extends State<MatchesScreen> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
           child: MatchFeedTabs(
             index: _tabIndex,
-            liveCount: liveMatches.length,
-            upcomingCount: upcomingMatches.length,
+            liveCount: homeProvider.liveMatchesTotal,
+            upcomingCount: homeProvider.upcomingMatchesTotal,
             onChanged: (index) {
               setState(() => _tabIndex = index);
               if (_listScrollController.hasClients) {
@@ -282,68 +309,107 @@ class _MatchesScreenState extends State<MatchesScreen> {
         ),
         Expanded(
           child: isLoading
-              ? const Center(child: CircularProgressIndicator(color: AppColors.mintGreen))
+              ? const Center(
+                  child: CircularProgressIndicator(color: AppColors.mintGreen),
+                )
               : items.isEmpty
-                  ? RefreshIndicator(
-                      onRefresh: () async {
-                        final homeProvider = Provider.of<HomeProvider>(context, listen: false);
-                        final sportId = _currentSportId(homeProvider);
-                        if (_tabIndex == 0) {
-                          await homeProvider.fetchLiveMatches(sportId, isRefresh: true);
-                        } else if (_tabIndex == 1) {
-                          await homeProvider.fetchUpcomingMatches(sportId, isRefresh: true);
-                        } else {
-                          await homeProvider.fetchAllMatches(sportId, isRefresh: true);
-                        }
-                      },
-                      color: AppColors.mintGreen,
-                      backgroundColor: AppColors.secondary,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          SizedBox(height: MediaQuery.of(context).size.height * 0.3),
-                          Center(
-                            child: Text(
-                              emptyMessage,
-                              style: const TextStyle(color: Colors.white54, fontSize: 14),
+              ? RefreshIndicator(
+                  onRefresh: () async {
+                    final homeProvider = Provider.of<HomeProvider>(
+                      context,
+                      listen: false,
+                    );
+                    final sportId = _currentSportId(homeProvider);
+                    if (_tabIndex == 0) {
+                      await homeProvider.fetchLiveMatches(
+                        sportId,
+                        isRefresh: true,
+                        search: _searchController.text.trim(),
+                      );
+                    } else if (_tabIndex == 1) {
+                      await homeProvider.fetchUpcomingMatches(
+                        sportId,
+                        isRefresh: true,
+                        search: _searchController.text.trim(),
+                      );
+                    } else {
+                      await homeProvider.fetchAllMatches(
+                        sportId,
+                        isRefresh: true,
+                        search: _searchController.text.trim(),
+                      );
+                    }
+                  },
+                  color: AppColors.mintGreen,
+                  backgroundColor: AppColors.secondary,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: [
+                      SizedBox(
+                        height: MediaQuery.of(context).size.height * 0.3,
+                      ),
+                      Center(
+                        child: Text(
+                              homeProvider.errorMessage ?? emptyMessage,
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () async {
+                    final homeProvider = Provider.of<HomeProvider>(
+                      context,
+                      listen: false,
+                    );
+                    final sportId = _currentSportId(homeProvider);
+                    if (_tabIndex == 0) {
+                      await homeProvider.fetchLiveMatches(
+                        sportId,
+                        isRefresh: true,
+                        search: _searchController.text.trim(),
+                      );
+                    } else if (_tabIndex == 1) {
+                      await homeProvider.fetchUpcomingMatches(
+                        sportId,
+                        isRefresh: true,
+                        search: _searchController.text.trim(),
+                      );
+                    } else {
+                      await homeProvider.fetchAllMatches(
+                        sportId,
+                        isRefresh: true,
+                        search: _searchController.text.trim(),
+                      );
+                    }
+                  },
+                  color: AppColors.mintGreen,
+                  backgroundColor: AppColors.secondary,
+                  child: ListView.separated(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    controller: _listScrollController,
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    itemCount: items.length + (loadingMore ? 1 : 0),
+                    separatorBuilder: (_, __) => const SizedBox(height: 16),
+                    itemBuilder: (context, index) {
+                      if (index == items.length) {
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(16.0),
+                            child: CircularProgressIndicator(
+                              color: AppColors.mintGreen,
                             ),
                           ),
-                        ],
-                      ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: () async {
-                        final homeProvider = Provider.of<HomeProvider>(context, listen: false);
-                        final sportId = _currentSportId(homeProvider);
-                        if (_tabIndex == 0) {
-                          await homeProvider.fetchLiveMatches(sportId, isRefresh: true);
-                        } else if (_tabIndex == 1) {
-                          await homeProvider.fetchUpcomingMatches(sportId, isRefresh: true);
-                        } else {
-                          await homeProvider.fetchAllMatches(sportId, isRefresh: true);
-                        }
-                      },
-                      color: AppColors.mintGreen,
-                      backgroundColor: AppColors.secondary,
-                      child: ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        controller: _listScrollController,
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                        itemCount: items.length + (loadingMore ? 1 : 0),
-                        separatorBuilder: (_, __) => const SizedBox(height: 16),
-                        itemBuilder: (context, index) {
-                          if (index == items.length) {
-                            return const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(16.0),
-                                child: CircularProgressIndicator(color: AppColors.mintGreen),
-                              ),
-                            );
-                          }
-                          return _buildMatchCard(items[index]);
-                        },
-                      ),
-                    ),
+                        );
+                      }
+                      return _buildMatchCard(items[index]);
+                    },
+                  ),
+                ),
         ),
         // AdsBanner(onTap: () {}),
       ],

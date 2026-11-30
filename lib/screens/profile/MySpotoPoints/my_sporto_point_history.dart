@@ -177,7 +177,7 @@ class _BalanceCard extends StatelessWidget {
         border: Border.all(color: const Color(0xFF6B4A22), width: 1),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF8A4C).withOpacity(0.15),
+            color: const Color(0xFFFF8A4C).withValues(alpha: 0.15),
             blurRadius: 14,
           ),
         ],
@@ -310,7 +310,7 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(vertical: 10),
     decoration: BoxDecoration(
-      color: Colors.white.withOpacity(0.04),
+      color: Colors.white.withValues(alpha: 0.04),
       borderRadius: BorderRadius.circular(12),
       border: Border.all(color: Colors.white12),
     ),
@@ -340,7 +340,7 @@ class _TxTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: kCard,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withOpacity(0.04)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.04)),
       ),
       child: Row(
         children: [

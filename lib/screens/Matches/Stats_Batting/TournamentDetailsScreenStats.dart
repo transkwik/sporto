@@ -376,7 +376,7 @@ class _TournamentDetailsScreenState extends State<TournamentDetailsScreen> {
                 boxShadow: selected
                     ? [
                         BoxShadow(
-                          color: AppColors.green.withOpacity(0.25),
+                          color: AppColors.green.withValues(alpha: 0.25),
                           blurRadius: 8,
                         ),
                       ]

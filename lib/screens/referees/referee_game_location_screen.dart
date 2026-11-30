@@ -300,10 +300,11 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
   String get _cityFromAddress {
     final parts = _locationSubtitle
         .split(',')
-        .map((e) => e.trim())
+        .map((e) => e.replaceAll(RegExp(r'\b\d{5,6}\b'), '').trim())
         .where((e) => e.isNotEmpty && !RegExp(r'^\d+$').hasMatch(e))
         .toList();
-    return parts.isNotEmpty ? parts.last : '';
+    if (parts.isNotEmpty) return parts.last;
+    return _locationTitle.trim();
   }
 
   bool _isContinuing = false;
@@ -1049,6 +1050,7 @@ class _RefereeGoogleMapPickerScreenState
     if (_suggestions.isNotEmpty) {
       await _selectSuggestion(_suggestions.first);
     } else {
+      if (!mounted) return;
       // Allow user to use their typed venue/address directly
       FocusScope.of(context).unfocus();
       setState(() {

@@ -1,16 +1,17 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
+import 'create_referee_booking.dart';
 import 'referee_booking_summary_screen.dart' show RefereeAvatar;
 import 'referee_found_screen.dart';
 import 'widgets/referee_venue_card.dart';
 
 /// Payment for both flows.
 ///
-/// * Quick Book: after paying, a random available referee nearby is assigned.
+/// * Quick Book: after paying, eligible referees nearby are notified.
 /// * Browse: the chosen referee is booked.
 class RefereePaymentScreen extends StatefulWidget {
   const RefereePaymentScreen({super.key, required this.draft});
@@ -33,17 +34,23 @@ class _RefereePaymentScreenState extends State<RefereePaymentScreen> {
 
   bool get _isQuick => widget.draft.autoMatch || widget.draft.official == null;
 
-  /// Picks a random available referee for the sport (Quick Book).
-  RefereeOfficial _pickRandomReferee() {
-    final sport = widget.draft.sport.toLowerCase();
-    var pool = dummyAvailableReferees
-        .where((o) => o.available && o.sport.toLowerCase() == sport)
-        .toList();
-    if (pool.isEmpty) {
-      pool = dummyAvailableReferees.where((o) => o.available).toList();
+  String _extractApiError(dynamic response, String fallback) {
+    if (response is Map) {
+      final errors = response['errors'];
+      if (errors is Map && errors.values.isNotEmpty) {
+        final firstError = errors.values.first;
+        if (firstError is List && firstError.isNotEmpty) {
+          final msg = firstError.first?.toString().trim();
+          if (msg != null && msg.isNotEmpty) return msg;
+        } else if (firstError != null) {
+          final msg = firstError.toString().trim();
+          if (msg.isNotEmpty) return msg;
+        }
+      }
+      final msg = (response['message'] ?? response['error'])?.toString().trim();
+      if (msg != null && msg.isNotEmpty) return msg;
     }
-    if (pool.isEmpty) pool = List.of(dummyAvailableReferees);
-    return pool[Random().nextInt(pool.length)];
+    return fallback;
   }
 
   Future<void> _pay() async {
@@ -58,43 +65,185 @@ class _RefereePaymentScreenState extends State<RefereePaymentScreen> {
       builder: (_) => _ProcessingDialog(isQuick: _isQuick),
     );
 
-    // TODO: replace with the real payment + booking API.
-    await Future.delayed(Duration(milliseconds: _isQuick ? 2600 : 1500));
-    if (!mounted) return;
-    Navigator.of(context).pop(); // close loader
+    try {
+      var currentDraft = widget.draft;
 
-    final bookedDraft = _isQuick
-        ? widget.draft.copyWith(autoMatch: true, official: _pickRandomReferee())
-        : widget.draft;
-    // TODO: send `widget.draft.toBookingPayload()` to the booking API.
+      // Ensure we have a server booking ID for Quick or Direct before payment.
+      if (currentDraft.booking == null) {
+        currentDraft = await createQuickRefereeBooking(currentDraft);
+      }
 
-    setState(() => _isPaying = false);
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => RefereeFoundScreen(draft: bookedDraft)),
-    );
+      final activeBooking = currentDraft.booking;
+      if (activeBooking == null) {
+        throw const FormatException(
+          'Could not create the booking. Please try again.',
+        );
+      }
+
+      final bookingId = activeBooking.bookingId ?? activeBooking.id;
+      final paymentMethod = _tab == 0 ? 'CARD' : 'UPI';
+      final idempotencyKey = 'mock-$bookingId';
+
+      // 1. Initiate Mock Payment
+      final initResponse = await UserApis().initiateRefereePayment(
+        bookingId,
+        {
+          'payment_method': paymentMethod,
+          'idempotency_key': idempotencyKey,
+        },
+      );
+
+      if (initResponse is! Map || initResponse['success'] != true) {
+        throw FormatException(
+          _extractApiError(
+            initResponse,
+            'Failed to initiate payment. Please try again.',
+          ),
+        );
+      }
+
+      final initData = initResponse['data'] is Map
+          ? Map<String, dynamic>.from(initResponse['data'] as Map)
+          : <String, dynamic>{};
+      final paymentMap = initData['payment'] is Map
+          ? Map<String, dynamic>.from(initData['payment'] as Map)
+          : <String, dynamic>{};
+
+      final paymentId = (paymentMap['gateway_payment_id'] ??
+              paymentMap['payment_id'] ??
+              initData['payment_id'])
+          ?.toString()
+          .trim();
+      final transactionId = (paymentMap['gateway_transaction_id'] ??
+              paymentMap['transaction_id'] ??
+              initData['transaction_id'])
+          ?.toString()
+          .trim();
+
+      if (paymentId == null ||
+          paymentId.isEmpty ||
+          transactionId == null ||
+          transactionId.isEmpty) {
+        throw const FormatException(
+          'Invalid payment details received from server.',
+        );
+      }
+
+      // 2. Verify Mock Payment
+      final verifyResponse = await UserApis().verifyRefereePayment(
+        bookingId,
+        {
+          'payment_id': paymentId,
+          'transaction_id': transactionId,
+        },
+      );
+
+      if (verifyResponse is! Map || verifyResponse['success'] != true) {
+        throw FormatException(
+          _extractApiError(
+            verifyResponse,
+            'Failed to verify payment. Please try again.',
+          ),
+        );
+      }
+
+      final verifyData = verifyResponse['data'] is Map
+          ? Map<String, dynamic>.from(verifyResponse['data'] as Map)
+          : initData;
+
+      final updatedReceipt = RefereeBookingReceipt.fromJson(
+        verifyData,
+        serverMessage:
+            (verifyResponse['message'] ?? initResponse['message'])?.toString(),
+      );
+
+      RefereeOfficial? assignedOfficial = currentDraft.official;
+      if (assignedOfficial == null && updatedReceipt.refereeName != null) {
+        assignedOfficial = RefereeOfficial(
+          id: updatedReceipt.refereeId ?? 0,
+          name: updatedReceipt.refereeName!,
+          sport: updatedReceipt.sportName ?? currentDraft.sport,
+          experienceYears: 0,
+          level: 'Not found',
+          rating: 0,
+          matches: 0,
+          feePerMatchLabel: updatedReceipt.refereeFeeLabel,
+          photoUrl: updatedReceipt.refereePhoto,
+        );
+      }
+
+      final bookedDraft = currentDraft.copyWith(
+        booking: updatedReceipt,
+        official: assignedOfficial,
+        sportId: updatedReceipt.sportId ?? currentDraft.sportId,
+        sport: updatedReceipt.sportName ?? currentDraft.sport,
+        venueName: updatedReceipt.venueName ?? currentDraft.venueName,
+        city: updatedReceipt.city ?? currentDraft.city,
+        dateLabel: updatedReceipt.formattedDateLabel ?? currentDraft.dateLabel,
+        timeLabel:
+            updatedReceipt.formattedStartTimeLabel ?? currentDraft.timeLabel,
+        durationLabel:
+            updatedReceipt.formattedDurationLabel ?? currentDraft.durationLabel,
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pop(); // close loader
+      setState(() => _isPaying = false);
+
+      // Clear the booking creation wizard stack so Back goes to Home.
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => RefereeFoundScreen(draft: bookedDraft),
+        ),
+        (route) => route.isFirst,
+      );
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      Navigator.of(context).pop(); // close loader
+      setState(() => _isPaying = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.of(context).pop(); // close loader
+      setState(() => _isPaying = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Payment could not be completed. Please try again.'),
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final official = widget.draft.official;
-    final total = RefereeBookingDraft.rupees(widget.draft.totalAmount);
+    final booking = widget.draft.booking;
+    final total = widget.draft.totalAmountLabel;
+    final refereeLabel = booking?.refereeName ??
+        (_isQuick ? 'To Be Assigned' : (official?.name ?? 'To Be Assigned'));
 
-    return Scaffold(
-      backgroundColor: _pageBg,
-      body: ColoredBox(
-        color: _pageBg,
-        child: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-                  children: [
-                    Row(
-                      children: [
-                        GlassBackButton(
-                          onTap: () => Navigator.of(context).pop(),
-                        ),
+    return PopScope(
+      canPop: !_isPaying,
+      child: Scaffold(
+        backgroundColor: _pageBg,
+        body: ColoredBox(
+          color: _pageBg,
+          child: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                    children: [
+                      Row(
+                        children: [
+                          GlassBackButton(
+                            onTap: _isPaying
+                                ? () {}
+                                : () => Navigator.of(context).pop(),
+                          ),
                         const SizedBox(width: 10),
                         Text(
                           'Payment',
@@ -205,34 +354,11 @@ class _RefereePaymentScreenState extends State<RefereePaymentScreen> {
                               ),
                               const Spacer(),
                               Text(
-                                _isQuick
-                                    ? 'To Be Assigned'
-                                    : (official?.name ?? '—'),
+                                refereeLabel,
                                 style: GoogleFonts.quicksand(
                                   color: Colors.white,
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Text(
-                                'Schedule',
-                                style: GoogleFonts.quicksand(
-                                  color: Colors.white70,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                '${widget.draft.dateLabel} • ${widget.draft.timeLabel}',
-                                style: GoogleFonts.quicksand(
-                                  color: Colors.white,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
@@ -352,6 +478,7 @@ class _RefereePaymentScreenState extends State<RefereePaymentScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }

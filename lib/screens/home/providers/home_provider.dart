@@ -21,6 +21,7 @@ class HomeProvider extends ChangeNotifier {
 
   int _currentTournamentPage = 1;
   int _lastTournamentPage = 1;
+  int _tournamentRequest = 0;
   bool _isFetchingMoreTournaments = false;
   bool get isFetchingMoreTournaments => _isFetchingMoreTournaments;
 
@@ -79,13 +80,17 @@ class HomeProvider extends ChangeNotifier {
     double? lat,
     double? lng,
     String? sportId,
+    String search = '',
   }) async {
     if (sportId != null) {
       _selectedSportId = sportId;
     }
 
     if (isRefresh) {
+      _tournamentRequest++;
       _currentTournamentPage = 1;
+      _lastTournamentPage = 1;
+      _isFetchingMoreTournaments = false;
       _tournamentsList.clear();
       _setLoading(true);
     } else {
@@ -97,18 +102,21 @@ class HomeProvider extends ChangeNotifier {
     }
 
     clearMessages();
+    final request = _tournamentRequest;
+    final page = _currentTournamentPage;
 
     try {
       final params = {
-        'page': _currentTournamentPage,
+        'page': page,
         'per_page': 15,
-        'search': '',
+        'search': search.trim(),
         'sport_id': _selectedSportId ?? '',
         'latitude': ENABLE_LOCATION_API_PARAMS ? (lat ?? '') : '',
         'longitude': ENABLE_LOCATION_API_PARAMS ? (lng ?? '') : '',
       };
 
       final response = await UserApis().getTournaments(params);
+      if (request != _tournamentRequest) return;
 
       if (response != null && response['error'] != null) {
         _errorMessage = response['error'];
@@ -127,18 +135,20 @@ class HomeProvider extends ChangeNotifier {
           } else {
             _tournamentsList.addAll(newData);
           }
-          _currentTournamentPage++;
+          _currentTournamentPage = page + 1;
         }
       } else {
         _errorMessage = response?['message'] ?? 'Failed to fetch tournaments.';
       }
     } catch (e) {
-      _errorMessage = 'An error occurred: $e';
+      if (request == _tournamentRequest) _errorMessage = 'An error occurred: $e';
     } finally {
-      if (isRefresh) {
-        _setLoading(false);
-      } else {
-        _setFetchingMoreTournaments(false);
+      if (request == _tournamentRequest) {
+        if (isRefresh) {
+          _setLoading(false);
+        } else {
+          _setFetchingMoreTournaments(false);
+        }
       }
     }
   }
@@ -168,7 +178,11 @@ class HomeProvider extends ChangeNotifier {
       } else if (response != null && response['success'] == true) {
         final data = response['data'];
         if (data != null) {
-          _tournamentDetail = data;
+          _tournamentDetail = data is Map && data['tournament'] is Map
+              ? Map<String, dynamic>.from(data['tournament'] as Map)
+              : data is Map
+              ? Map<String, dynamic>.from(data)
+              : null;
         }
       } else {
         _errorMessage =
@@ -357,7 +371,7 @@ class HomeProvider extends ChangeNotifier {
       if (longitude != null) params['longitude'] = longitude;
       params['radius_km'] = 10;
       if (role != null && role.isNotEmpty && role != 'All') {
-        params['player_role'] = role.toUpperCase().replaceAll(' ', '_'); 
+        params['player_role'] = role.toUpperCase().replaceAll(' ', '_');
         // e.g. "Batter" -> "BATTER", "All Rounder" -> "ALL_ROUNDER"
       }
 
@@ -473,15 +487,17 @@ class HomeProvider extends ChangeNotifier {
       } else if (response != null && response['success'] == true) {
         final data = response['data'] as List<dynamic>?;
         if (data != null) {
-          final mappedData = data.map((e) => e as Map<String, dynamic>).toList();
-          
+          final mappedData = data
+              .map((e) => e as Map<String, dynamic>)
+              .toList();
+
           if (isRefresh) {
             _myTeamsList = mappedData;
           } else {
             _myTeamsList.addAll(mappedData);
           }
           _currentMyTeamsPage++;
-          
+
           final meta = response['meta'];
           if (meta != null) {
             _lastMyTeamsPage = meta['last_page'] ?? 1;
@@ -523,53 +539,95 @@ class HomeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> fetchLiveMatches(dynamic sportId, {bool isRefresh = false, String search = ''}) async {
+  int _liveRequest = 0;
+  int _upcomingRequest = 0;
+  int _completedRequest = 0;
+  int _liveTotal = 0;
+  int _upcomingTotal = 0;
+  int _completedTotal = 0;
+  int get liveMatchesTotal => _liveTotal;
+  int get upcomingMatchesTotal => _upcomingTotal;
+  int get completedMatchesTotal => _completedTotal;
+
+  int? _sportId(dynamic value) => int.tryParse(value?.toString() ?? '');
+  int _number(dynamic value, int fallback) =>
+      int.tryParse(value?.toString() ?? '') ?? fallback;
+
+  List<Map<String, dynamic>> _matchItems(dynamic data) {
+    if (data is! Map || data['items'] is! List) return [];
+    return [
+      for (final item in data['items'])
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  void _mergeMatches(
+    List<Map<String, dynamic>> target,
+    List<Map<String, dynamic>> incoming,
+  ) {
+    final ids = target.map((m) => m['id']?.toString()).toSet();
+    for (final item in incoming) {
+      if (ids.add(item['id']?.toString())) target.add(item);
+    }
+  }
+
+  Future<void> fetchLiveMatches(
+    dynamic sportId, {
+    bool isRefresh = false,
+    String search = '',
+  }) async {
     if (isRefresh) {
+      _liveRequest++;
       _currentLiveMatchesPage = 1;
-      _setFetchingLiveMatches(true);
+      _lastLiveMatchesPage = 1;
       _liveMatchesList = [];
+      _liveTotal = 0;
+      _isFetchingMoreLiveMatches = false;
+      _errorMessage = null;
+      _setFetchingLiveMatches(true);
     } else {
-      if (_currentLiveMatchesPage > _lastLiveMatchesPage || _isFetchingMoreLiveMatches) {
+      if (_currentLiveMatchesPage > _lastLiveMatchesPage ||
+          _isFetchingMoreLiveMatches ||
+          _isFetchingLiveMatches) {
         return;
       }
       _setFetchingMoreLiveMatches(true);
     }
-    clearMessages();
-
+    final request = _liveRequest;
+    final page = _currentLiveMatchesPage;
     try {
-      final response = await UserApis().getLiveMatches(sportId, _currentLiveMatchesPage, 20, search);
-
-      if (response != null && response['error'] != null) {
-        _errorMessage = response['error'];
-      } else if (response != null && response['success'] == true) {
-        final data = response['data'];
-        if (data != null) {
-          List<dynamic> newData = [];
-          if (data is List) {
-            newData = data;
-          } else if (data is Map) {
-            newData = data['items'] ?? data['data'] ?? [];
-            _lastLiveMatchesPage = data['last_page'] ?? 1;
-          }
-          final mappedData = newData.map((e) => e as Map<String, dynamic>).toList();
-          
-          if (isRefresh) {
-            _liveMatchesList = mappedData;
-          } else {
-            _liveMatchesList.addAll(mappedData);
-          }
-          _currentLiveMatchesPage++;
-        }
+      final response = await UserApis().getMatchList(
+        endpoint: 'matches/live',
+        sportId: _sportId(sportId),
+        search: search,
+        page: page,
+        perPage: 20,
+      );
+      if (request != _liveRequest) return;
+      if (response is Map &&
+          response['success'] == true &&
+          response['data'] is Map) {
+        final data = response['data'] as Map;
+        _mergeMatches(_liveMatchesList, _matchItems(data));
+        _liveTotal = _number(data['total'], _liveMatchesList.length);
+        _lastLiveMatchesPage = _number(data['last_page'], page);
+        _currentLiveMatchesPage = page + 1;
       } else {
-        _errorMessage = response?['message'] ?? 'Failed to fetch live matches.';
+        _errorMessage = response is Map
+            ? (response['message'] ?? response['error'])?.toString()
+            : 'Could not load live matches.';
       }
-    } catch (e) {
-      _errorMessage = 'An error occurred: $e';
+    } catch (_) {
+      if (request == _liveRequest) {
+        _errorMessage = 'Could not load live matches.';
+      }
     } finally {
-      if (isRefresh) {
-        _setFetchingLiveMatches(false);
-      } else {
-        _setFetchingMoreLiveMatches(false);
+      if (request == _liveRequest) {
+        if (isRefresh) {
+          _setFetchingLiveMatches(false);
+        } else {
+          _setFetchingMoreLiveMatches(false);
+        }
       }
     }
   }
@@ -577,15 +635,12 @@ class HomeProvider extends ChangeNotifier {
   // --- Upcoming Matches ---
   bool _isFetchingUpcomingMatches = false;
   bool get isFetchingUpcomingMatches => _isFetchingUpcomingMatches;
-
   List<Map<String, dynamic>> _upcomingMatchesList = [];
   List<Map<String, dynamic>> get upcomingMatchesList => _upcomingMatchesList;
-
   int _currentUpcomingMatchesPage = 1;
   int _lastUpcomingMatchesPage = 1;
   bool _isFetchingMoreUpcomingMatches = false;
   bool get isFetchingMoreUpcomingMatches => _isFetchingMoreUpcomingMatches;
-
   void _setFetchingUpcomingMatches(bool value) {
     _isFetchingUpcomingMatches = value;
     notifyListeners();
@@ -596,69 +651,76 @@ class HomeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> fetchUpcomingMatches(dynamic sportId, {bool isRefresh = false}) async {
+  Future<void> fetchUpcomingMatches(
+    dynamic sportId, {
+    bool isRefresh = false,
+    String search = '',
+  }) async {
     if (isRefresh) {
+      _upcomingRequest++;
       _currentUpcomingMatchesPage = 1;
-      _setFetchingUpcomingMatches(true);
+      _lastUpcomingMatchesPage = 1;
       _upcomingMatchesList = [];
+      _upcomingTotal = 0;
+      _isFetchingMoreUpcomingMatches = false;
+      _errorMessage = null;
+      _setFetchingUpcomingMatches(true);
     } else {
-      if (_currentUpcomingMatchesPage > _lastUpcomingMatchesPage || _isFetchingMoreUpcomingMatches) {
+      if (_currentUpcomingMatchesPage > _lastUpcomingMatchesPage ||
+          _isFetchingMoreUpcomingMatches ||
+          _isFetchingUpcomingMatches) {
         return;
       }
       _setFetchingMoreUpcomingMatches(true);
     }
-    clearMessages();
-
+    final request = _upcomingRequest;
+    final page = _currentUpcomingMatchesPage;
     try {
-      final response = await UserApis().getUpcomingMatches(sportId, _currentUpcomingMatchesPage, 20);
-
-      if (response != null && response['error'] != null) {
-        _errorMessage = response['error'];
-      } else if (response != null && response['success'] == true) {
-        final data = response['data'];
-        if (data != null) {
-          List<dynamic> newData = [];
-          if (data is List) {
-            newData = data;
-          } else if (data is Map) {
-            newData = data['items'] ?? data['data'] ?? [];
-            _lastUpcomingMatchesPage = data['last_page'] ?? 1;
-          }
-          final mappedData = newData.map((e) => e as Map<String, dynamic>).toList();
-          
-          if (isRefresh) {
-            _upcomingMatchesList = mappedData;
-          } else {
-            _upcomingMatchesList.addAll(mappedData);
-          }
-          _currentUpcomingMatchesPage++;
-        }
+      final response = await UserApis().getMatchList(
+        endpoint: 'matches/upcoming',
+        sportId: _sportId(sportId),
+        search: search,
+        page: page,
+        perPage: 20,
+      );
+      if (request != _upcomingRequest) return;
+      if (response is Map &&
+          response['success'] == true &&
+          response['data'] is Map) {
+        final data = response['data'] as Map;
+        _mergeMatches(_upcomingMatchesList, _matchItems(data));
+        _upcomingTotal = _number(data['total'], _upcomingMatchesList.length);
+        _lastUpcomingMatchesPage = _number(data['last_page'], page);
+        _currentUpcomingMatchesPage = page + 1;
       } else {
-        _errorMessage = response?['message'] ?? 'Failed to fetch upcoming matches.';
+        _errorMessage = response is Map
+            ? (response['message'] ?? response['error'])?.toString()
+            : 'Could not load upcoming matches.';
       }
-    } catch (e) {
-      _errorMessage = 'An error occurred: $e';
+    } catch (_) {
+      if (request == _upcomingRequest) {
+        _errorMessage = 'Could not load upcoming matches.';
+      }
     } finally {
-      if (isRefresh) {
-        _setFetchingUpcomingMatches(false);
-      } else {
-        _setFetchingMoreUpcomingMatches(false);
+      if (request == _upcomingRequest) {
+        if (isRefresh) {
+          _setFetchingUpcomingMatches(false);
+        } else {
+          _setFetchingMoreUpcomingMatches(false);
+        }
       }
     }
   }
 
-  // --- All Matches ---
+  // --- Completed Matches ---
   bool _isFetchingAllMatches = false;
   bool get isFetchingAllMatches => _isFetchingAllMatches;
-
   List<Map<String, dynamic>> _allMatchesList = [];
   List<Map<String, dynamic>> get allMatchesList => _allMatchesList;
-
   int _currentAllMatchesPage = 1;
   int _lastAllMatchesPage = 1;
   bool _isFetchingMoreAllMatches = false;
   bool get isFetchingMoreAllMatches => _isFetchingMoreAllMatches;
-
   void _setFetchingAllMatches(bool value) {
     _isFetchingAllMatches = value;
     notifyListeners();
@@ -669,48 +731,63 @@ class HomeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> fetchAllMatches(dynamic sportId, {bool isRefresh = false}) async {
+  Future<void> fetchAllMatches(
+    dynamic sportId, {
+    bool isRefresh = false,
+    String search = '',
+  }) async {
     if (isRefresh) {
+      _completedRequest++;
       _currentAllMatchesPage = 1;
-      _setFetchingAllMatches(true);
+      _lastAllMatchesPage = 1;
       _allMatchesList = [];
+      _completedTotal = 0;
+      _isFetchingMoreAllMatches = false;
+      _errorMessage = null;
+      _setFetchingAllMatches(true);
     } else {
-      if (_currentAllMatchesPage > _lastAllMatchesPage || _isFetchingMoreAllMatches) {
+      if (_currentAllMatchesPage > _lastAllMatchesPage ||
+          _isFetchingMoreAllMatches ||
+          _isFetchingAllMatches) {
         return;
       }
       _setFetchingMoreAllMatches(true);
     }
-    clearMessages();
-
+    final request = _completedRequest;
+    final page = _currentAllMatchesPage;
     try {
-      final response = await UserApis().getAllMatches(sportId, _currentAllMatchesPage, 20);
-
-      if (response != null && response['error'] != null) {
-        _errorMessage = response['error'];
-      } else if (response != null && response['success'] == true) {
-        final data = response['data']?['items'] as List<dynamic>?;
-        if (data != null) {
-          final mappedData = data.map((e) => e as Map<String, dynamic>).toList();
-          
-          if (isRefresh) {
-            _allMatchesList = mappedData;
-          } else {
-            _allMatchesList.addAll(mappedData);
-          }
-          _currentAllMatchesPage++;
-          
-          _lastAllMatchesPage = response['data']?['last_page'] ?? 1;
-        }
+      final response = await UserApis().getMatchList(
+        status: 3,
+        sportId: _sportId(sportId),
+        search: search,
+        page: page,
+        perPage: 20,
+      );
+      if (request != _completedRequest) return;
+      if (response is Map &&
+          response['success'] == true &&
+          response['data'] is Map) {
+        final data = response['data'] as Map;
+        _mergeMatches(_allMatchesList, _matchItems(data));
+        _completedTotal = _number(data['total'], _allMatchesList.length);
+        _lastAllMatchesPage = _number(data['last_page'], page);
+        _currentAllMatchesPage = page + 1;
       } else {
-        _errorMessage = response?['message'] ?? 'Failed to fetch matches.';
+        _errorMessage = response is Map
+            ? (response['message'] ?? response['error'])?.toString()
+            : 'Could not load completed matches.';
       }
-    } catch (e) {
-      _errorMessage = 'An error occurred: $e';
+    } catch (_) {
+      if (request == _completedRequest) {
+        _errorMessage = 'Could not load completed matches.';
+      }
     } finally {
-      if (isRefresh) {
-        _setFetchingAllMatches(false);
-      } else {
-        _setFetchingMoreAllMatches(false);
+      if (request == _completedRequest) {
+        if (isRefresh) {
+          _setFetchingAllMatches(false);
+        } else {
+          _setFetchingMoreAllMatches(false);
+        }
       }
     }
   }
@@ -736,6 +813,23 @@ class HomeProvider extends ChangeNotifier {
 
   int _pendingInvitationsCount = 0;
   int get pendingInvitationsCount => _pendingInvitationsCount;
+  int _pendingJoinRequestCount = 0;
+  int get pendingJoinRequestCount => _pendingJoinRequestCount;
+  int get attentionCount => _pendingInvitationsCount + _pendingJoinRequestCount;
+
+  Future<void> fetchCaptainJoinRequests() async {
+    try {
+      final response = await UserApis().getCaptainJoinRequests();
+      if (response is Map &&
+          response['success'] == true &&
+          response['data'] is List) {
+        _pendingJoinRequestCount = (response['data'] as List).length;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Keep the last known pending count on a transient failure.
+    }
+  }
 
   List<TeamInvitation> _invitations = [];
   List<TeamInvitation> get invitations => _invitations;
@@ -762,7 +856,8 @@ class HomeProvider extends ChangeNotifier {
       _currentInvitationsPage = 1;
       _setFetchingInvitations(true);
     } else {
-      if (_currentInvitationsPage > _lastInvitationsPage || _isFetchingMoreInvitations) {
+      if (_currentInvitationsPage > _lastInvitationsPage ||
+          _isFetchingMoreInvitations) {
         return;
       }
       _setFetchingMoreInvitations(true);
@@ -779,7 +874,11 @@ class HomeProvider extends ChangeNotifier {
         final data = response['data'];
         List<TeamInvitation> mapped = [];
         if (data is List) {
-          mapped = data.map((json) => TeamInvitation.fromJson(json as Map<String, dynamic>)).toList();
+          mapped = data
+              .map(
+                (json) => TeamInvitation.fromJson(json as Map<String, dynamic>),
+              )
+              .toList();
         }
 
         final meta = response['meta'];

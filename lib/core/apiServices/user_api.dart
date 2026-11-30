@@ -55,12 +55,9 @@ class UserApis {
   }
 
   getTournaments(Map<String, dynamic> params) async {
-    // Convert params to query string
-    final queryParams = params.entries
-        .map((e) => '${e.key}=${e.value}')
-        .join('&');
-
-    var response = await ApiHelper().getTypeGet('tournaments?$queryParams');
+    var response = await ApiHelper().getTypeGet(
+      _query('tournaments', Map<String, Object?>.from(params)),
+    );
     log(response.toString());
     return response;
   }
@@ -190,6 +187,116 @@ class UserApis {
     return response;
   }
 
+  Future<dynamic> createRefereeBooking(Map<String, dynamic> payload) async {
+    var response = await ApiHelper().getTypePostJson(
+      'referee-booking/create',
+      payload,
+    );
+    log(response.toString());
+    return response;
+  }
+
+  Future<dynamic> initiateRefereePayment(
+    int bookingId,
+    Map<String, dynamic> payload,
+  ) async {
+    var response = await ApiHelper().getTypePostJson(
+      'referee-booking/$bookingId/payment/initiate',
+      payload,
+    );
+    log(response.toString());
+    return response;
+  }
+
+  Future<dynamic> verifyRefereePayment(
+    int bookingId,
+    Map<String, dynamic> payload,
+  ) async {
+    var response = await ApiHelper().getTypePostJson(
+      'referee-booking/$bookingId/payment/verify',
+      payload,
+    );
+    log(response.toString());
+    return response;
+  }
+
+  /// `filter`: all | upcoming | ongoing | completed | cancelled.
+  Future<dynamic> getRefereeBookings({
+    String filter = 'all',
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final endpoint = page > 1
+        ? 'referee-booking/list?page=$page'
+        : 'referee-booking/list';
+    final payload = <String, dynamic>{
+      'filter': filter,
+      'per_page': perPage,
+      if (page > 1) 'page': page,
+    };
+    var response = await ApiHelper().getTypePostJson(endpoint, payload);
+    log(response.toString());
+    return response;
+  }
+
+  /// Referees assigned to the user's past bookings (paginated).
+  Future<dynamic> getLastAssignedReferees({
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    var response = await ApiHelper().getTypeGet(
+      'referee-booking/last-assigned?page=$page&per_page=$perPage',
+    );
+    log(response.toString());
+    return response;
+  }
+
+  /// Available referees for the selected sport, venue, and schedule (paginated).
+  Future<dynamic> getAvailableReferees(
+    Map<String, dynamic> payload, {
+    int page = 1,
+  }) async {
+    final endpoint = page > 1
+        ? 'referee-booking/referees?page=$page'
+        : 'referee-booking/referees';
+    var response = await ApiHelper().getTypePostJson(endpoint, payload);
+    log(response.toString());
+    return response;
+  }
+
+  /// Single referee details + slot pricing (`POST referee-booking/referees/$refereeId`).
+  Future<dynamic> getRefereeDetail(
+    int refereeId,
+    Map<String, dynamic> payload,
+  ) async {
+    var response = await ApiHelper().getTypePostJson(
+      'referee-booking/referees/$refereeId',
+      payload,
+    );
+    log(response.toString());
+    return response;
+  }
+
+  /// Single referee booking details (`GET referee-booking/$bookingId`).
+  Future<dynamic> getRefereeBookingDetail(int bookingId) async {
+    var response = await ApiHelper().getTypeGet('referee-booking/$bookingId');
+    log(response.toString());
+    return response;
+  }
+
+  /// Extend an existing referee booking (`POST referee-booking/$bookingId/extend`).
+  Future<dynamic> extendRefereeBooking(
+    int bookingId, {
+    required int additionalHours,
+  }) async {
+    var response = await ApiHelper().getTypePostJson(
+      'referee-booking/$bookingId/extend',
+      {'additional_hours': additionalHours},
+    );
+    log(response.toString());
+    return response;
+  }
+
   removeTeamPlayer(int teamId, int playerId) async {
     var response = await ApiHelper().getTypeDelete(
       'teams/$teamId/players/$playerId',
@@ -227,7 +334,12 @@ class UserApis {
     return response;
   }
 
-  getLiveMatches(dynamic sportId, int page, int perPage, [String search = '']) async {
+  getLiveMatches(
+    dynamic sportId,
+    int page,
+    int perPage, [
+    String search = '',
+  ]) async {
     var response = await ApiHelper().getTypeGet(
       'matches/live?sport_id=$sportId&search=$search&page=$page&per_page=$perPage',
     );
@@ -252,9 +364,7 @@ class UserApis {
   }
 
   getLiveScore(int matchId) async {
-    var response = await ApiHelper().getTypeGet(
-      'matches/$matchId/score',
-    );
+    var response = await ApiHelper().getTypeGet('matches/$matchId/score');
     log(response.toString());
     return response;
   }
@@ -265,18 +375,33 @@ class UserApis {
     return response;
   }
 
-  getMyTournaments(int page, int perPage, {String? sportId, String? status}) async {
-    String url = 'tournaments/my?page=$page&per_page=$perPage';
-    if (sportId != null && sportId.isNotEmpty) url += '&sport_id=$sportId';
-    if (status != null && status.isNotEmpty) url += '&status=$status';
-    var response = await ApiHelper().getTypeGet(url);
+  getMyTournaments(
+    int page,
+    int perPage, {
+    String? sportId,
+    String? status,
+    String? scope,
+  }) async {
+    var response = await ApiHelper().getTypeGet(
+      _query('tournaments/my', {
+        'page': page,
+        'per_page': perPage,
+        'sport_id': sportId,
+        'status': status,
+        'scope': scope,
+      }),
+    );
     log(response.toString());
     return response;
   }
 
-  getMyPrizes(int page, int perPage) async {
+  getMyPrizes(int page, int perPage, {int? tournamentId}) async {
     var response = await ApiHelper().getTypeGet(
-      'prizes/my-prizes?page=$page&per_page=$perPage',
+      _query('prizes/my-prizes', {
+        'page': page,
+        'per_page': perPage,
+        'tournament_id': tournamentId,
+      }),
     );
     log(response.toString());
     return response;
@@ -354,4 +479,230 @@ class UserApis {
     log(response.toString());
     return response;
   }
+
+  // User screen contracts documented in the frontend integration guide.
+  // Keep query construction here so screens pass values, not URL fragments.
+  String _query(String path, Map<String, Object?> values) {
+    final params = <String, String>{
+      for (final entry in values.entries)
+        if (entry.value != null && entry.value.toString().isNotEmpty)
+          entry.key: entry.value.toString(),
+    };
+    if (params.isEmpty) return path;
+    return '$path?${Uri(queryParameters: params).query}';
+  }
+
+  Future<dynamic> getNotificationUnreadCount() =>
+      ApiHelper().getTypeGet('notifications/unread-count');
+
+  Future<dynamic> getProfile() => ApiHelper().getTypeGet('profile');
+
+  Future<dynamic> getCompletedMyTournaments({int page = 1, int perPage = 15}) =>
+      ApiHelper().getTypeGet(
+        _query('tournaments/my', {
+          'scope': 'completed',
+          'page': page,
+          'per_page': perPage,
+        }),
+      );
+
+  Future<dynamic> getTournamentDiscovery({
+    int page = 1,
+    int perPage = 15,
+    String? search,
+  }) => ApiHelper().getTypeGet(
+    _query('tournaments', {
+      'page': page,
+      'per_page': perPage,
+      'search': search,
+    }),
+  );
+
+  Future<dynamic> getNotifications({int page = 1, int perPage = 25}) =>
+      ApiHelper().getTypeGet(
+        _query('notifications', {'page': page, 'per_page': perPage}),
+      );
+
+  Future<dynamic> markNotificationRead(String notificationId) =>
+      ApiHelper().getTypePutJson(
+        'notifications/${Uri.encodeComponent(notificationId)}/read',
+        {},
+      );
+
+  Future<dynamic> getCaptainJoinRequests() =>
+      ApiHelper().getTypeGet('team-join-requests');
+
+  Future<dynamic> acceptCaptainJoinRequest(int requestId) =>
+      ApiHelper().getTypePostJson('team-join-requests/$requestId/accept', {});
+
+  Future<dynamic> rejectCaptainJoinRequest(int requestId) =>
+      ApiHelper().getTypePostJson('team-join-requests/$requestId/reject', {});
+
+  Future<dynamic> getRegistrations() => ApiHelper().getTypeGet('registrations');
+
+  Future<dynamic> getRegistrationDetail(int registrationId) =>
+      ApiHelper().getTypeGet('registrations/$registrationId');
+
+  Future<dynamic> getRegistrationRoster(int tournamentId, int teamId) =>
+      ApiHelper().getTypeGet(
+        'tournaments/$tournamentId/registration-roster/$teamId',
+      );
+
+  Future<dynamic> getTournamentPrizeRules(int tournamentId) =>
+      ApiHelper().getTypeGet('tournaments/$tournamentId/prize-rules');
+
+  Future<dynamic> getMatchList({
+    String? endpoint,
+    int? status,
+    int? sportId,
+    int? tournamentId,
+    String? search,
+    int page = 1,
+    int perPage = 20,
+  }) => ApiHelper().getTypeGet(
+    _query(endpoint ?? 'matches', {
+      'status': status,
+      'sport_id': sportId,
+      'tournament_id': tournamentId,
+      'search': search?.trim(),
+      'page': page,
+      'per_page': perPage,
+    }),
+  );
+
+  Future<dynamic> getMatchDetail(int matchId) =>
+      ApiHelper().getTypeGet('matches/$matchId');
+
+  Future<dynamic> getMatchScorecard(int matchId) =>
+      ApiHelper().getTypeGet('matches/$matchId/scorecard');
+
+  Future<dynamic> getMatchCommentary(
+    int matchId, {
+    int? innings,
+    String? inningsType,
+    String order = 'desc',
+    int page = 1,
+    int perPage = 30,
+  }) => ApiHelper().getTypeGet(
+    _query('matches/$matchId/commentary', {
+      'innings': innings,
+      'innings_type': inningsType,
+      'order': order,
+      'page': page,
+      'per_page': perPage,
+    }),
+  );
+
+  Future<dynamic> getMatchGraphs(
+    int matchId, {
+    bool includeSuperOvers = false,
+  }) => ApiHelper().getTypeGet(
+    _query('matches/$matchId/graphs', {
+      'include_super_overs': includeSuperOvers ? 1 : 0,
+    }),
+  );
+
+  Future<dynamic> getMatchEngagement(int matchId) =>
+      ApiHelper().getTypeGet('matches/$matchId/engagement');
+
+  Future<dynamic> setMatchReaction(
+    int matchId, {
+    required String type,
+    required bool enabled,
+  }) => ApiHelper().getTypePostJson('matches/$matchId/reactions', {
+    'type': type,
+    'enabled': enabled,
+  });
+
+  Future<dynamic> cheerMatchTeam(int matchId, int teamId) => ApiHelper()
+      .getTypePostJson('matches/$matchId/cheer', {'team_id': teamId});
+
+  Future<dynamic> checkInMatch(int matchId) =>
+      ApiHelper().getTypePostJson('matches/$matchId/check-in', {});
+
+  Future<dynamic> getMatchPredictions(int matchId) =>
+      ApiHelper().getTypeGet('matches/$matchId/predictions');
+
+  Future<dynamic> submitMatchPrediction(
+    int matchId,
+    int questionId, {
+    required int teamId,
+    required String idempotencyKey,
+  }) => ApiHelper().getTypePostJson(
+    'matches/$matchId/predictions/$questionId/submit',
+    {'team_id': teamId, 'idempotency_key': idempotencyKey},
+  );
+
+  Future<dynamic> getPredictorLeaderboard(
+    int matchId, {
+    int page = 1,
+    int perPage = 25,
+  }) => ApiHelper().getTypeGet(
+    _query('matches/$matchId/predictor-leaderboard', {
+      'page': page,
+      'per_page': perPage,
+    }),
+  );
+
+  Future<dynamic> getLeaderboardCategories() =>
+      ApiHelper().getTypeGet('statistics/leaderboard-categories');
+
+  Future<dynamic> getTournamentLeaderboard(
+    int tournamentId,
+    String category, {
+    int? limit,
+    int? page,
+    int? perPage,
+    bool includeSuperOvers = false,
+  }) => ApiHelper().getTypeGet(
+    _query(
+      'tournaments/$tournamentId/leaderboards/${Uri.encodeComponent(category)}',
+      {
+        'limit': limit,
+        'page': page,
+        'per_page': perPage,
+        'include_super_overs': includeSuperOvers ? 1 : 0,
+      },
+    ),
+  );
+
+  Future<dynamic> getMatchLeaderboard(
+    int matchId,
+    String category, {
+    int? limit,
+    int? page,
+    int? perPage,
+  }) => ApiHelper().getTypeGet(
+    _query('matches/$matchId/leaderboards/${Uri.encodeComponent(category)}', {
+      'limit': limit,
+      'page': page,
+      'per_page': perPage,
+    }),
+  );
+
+  Future<dynamic> getTournamentPlayerStatistics(
+    int tournamentId, {
+    required int playerId,
+    bool includeMatches = true,
+    bool includeSuperOvers = false,
+  }) => ApiHelper().getTypeGet(
+    _query('tournaments/$tournamentId/statistics/players', {
+      'player_id': playerId,
+      'include_matches': includeMatches ? 1 : 0,
+      'include_super_overs': includeSuperOvers ? 1 : 0,
+    }),
+  );
+
+  Future<dynamic> getOwnCareerStatistics({
+    int? tournamentId,
+    int? sportId,
+    bool includeSuperOvers = false,
+  }) => ApiHelper().getTypePostJson('statistics/career', {
+    if (tournamentId != null) 'tournament_id': tournamentId,
+    if (sportId != null) 'sport_id': sportId,
+    'include_super_overs': includeSuperOvers,
+  });
+
+  Future<dynamic> getOwnPlayerStatistics({String? sport}) =>
+      ApiHelper().getTypeGet(_query('player-stats', {'sport': sport}));
 }

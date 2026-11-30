@@ -22,7 +22,13 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final official = draft.official;
     final isQuick = draft.autoMatch || official == null;
-    final total = RefereeBookingDraft.rupees(draft.totalAmount);
+    final booking = draft.booking;
+    final total = draft.totalAmountLabel;
+    final locationText = draft.venueSubtitle.isNotEmpty
+        ? draft.venueSubtitle
+        : (booking?.city?.isNotEmpty == true
+              ? booking!.city!
+              : draft.venueTitle);
 
     return Scaffold(
       backgroundColor: _pageBg,
@@ -52,13 +58,12 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 16),
-                    if (isQuick)
-                      RefereeVenueCard(draft: draft)
-                    else
-                      _RefereeHeader(official: official!),
-                    const SizedBox(height: 14),
+                    if (isQuick) ...[
+                      RefereeVenueCard(draft: draft),
+                      const SizedBox(height: 14),
+                    ],
 
-                    // Booking details
+                    // Booking details card (matches Figma Confirm Booking & Booking Summary design)
                     Container(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
                       decoration: BoxDecoration(
@@ -70,19 +75,43 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (!isQuick) ...[
-                            const _MetaLabel('Sport'),
-                            _MetaValue(draft.sport),
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.sports_cricket_rounded,
+                                  color: _mint,
+                                  size: 16,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    booking?.sportName ?? draft.sport,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.quicksand(
+                                      color: _mint,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            const _MetaLabel('Referee'),
+                            const SizedBox(height: 2),
+                            _MetaValue(
+                              '${official.name}${official.preferredCity?.isNotEmpty == true ? ' — ${official.preferredCity}' : ''}',
+                            ),
                             const SizedBox(height: 12),
                             const _MetaLabel('Venue'),
-                            _MetaValue(draft.venueTitle),
+                            const SizedBox(height: 2),
+                            _MetaValue(booking?.venueName ?? draft.venueTitle),
                             const SizedBox(height: 12),
                           ],
                           const _MetaLabel('Location'),
-                          _MetaValue(
-                            draft.venueSubtitle.isNotEmpty
-                                ? draft.venueSubtitle
-                                : draft.venueTitle,
-                          ),
+                          const SizedBox(height: 2),
+                          _MetaValue(locationText),
                           const SizedBox(height: 16),
                           Container(
                             decoration: BoxDecoration(
@@ -94,21 +123,24 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                                 Expanded(
                                   child: _StatCell(
                                     label: 'Date',
-                                    value: draft.dateLabel,
+                                    value: booking?.formattedDateLabel ??
+                                        draft.dateLabel,
                                   ),
                                 ),
                                 const _StatDivider(),
                                 Expanded(
                                   child: _StatCell(
                                     label: 'Start Time',
-                                    value: draft.timeLabel,
+                                    value: booking?.formattedStartTimeLabel ??
+                                        draft.timeLabel,
                                   ),
                                 ),
                                 const _StatDivider(),
                                 Expanded(
                                   child: _StatCell(
                                     label: 'Duration',
-                                    value: draft.durationLabel,
+                                    value: booking?.formattedDurationLabel ??
+                                        draft.durationLabel,
                                   ),
                                 ),
                               ],
@@ -125,7 +157,9 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                                 ),
                                 children: [
                                   TextSpan(
-                                    text: draft.bookingTypeLabel,
+                                    text: booking != null
+                                        ? booking.formattedBookingTypeLabel
+                                        : draft.bookingTypeLabel,
                                     style: GoogleFonts.quicksand(
                                       color: _mint,
                                       fontSize: 13,
@@ -136,18 +170,6 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (draft.endLabel.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Center(
-                              child: Text(
-                                'Ends: ${draft.endLabel}',
-                                style: GoogleFonts.quicksand(
-                                  color: Colors.white54,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -161,25 +183,20 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: const Color(0xFF6A5420)),
                       ),
-                      child: Row(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Padding(
-                            padding: EdgeInsets.only(top: 6),
-                            child: Icon(Icons.circle, size: 7, color: _gold),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              isQuick
-                                  ? 'This is a Quick Booking - your request goes out to eligible nearby referees after payment. The first to accept is assigned.'
-                                  : 'You have chosen ${official!.name}. The referee is booked as soon as your payment succeeds.',
-                              style: GoogleFonts.quicksand(
-                                color: _gold,
-                                fontSize: 13,
-                                height: 1.4,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          const Icon(Icons.circle, size: 7, color: _gold),
+                          const SizedBox(height: 6),
+                          Text(
+                            isQuick
+                                ? 'This is a Quick Booking - your request goes out to eligible nearby referees after payment. The first to accept is assigned.'
+                                : 'You have chosen ${official.name}. The referee is booked as soon as your payment succeeds.',
+                            style: GoogleFonts.quicksand(
+                              color: _gold,
+                              fontSize: 13,
+                              height: 1.4,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -207,13 +224,13 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                       child: Column(
                         children: [
                           _PayRow(
-                            'Referee Fee (${draft.feeBreakdownLabel})',
-                            RefereeBookingDraft.rupees(draft.refereeFee),
+                            'Referee Fee',
+                            draft.refereeFeeLabel,
                           ),
                           const SizedBox(height: 10),
                           _PayRow(
                             'Platform Fee',
-                            RefereeBookingDraft.rupees(draft.platformFee),
+                            draft.platformFeeLabel,
                           ),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 10),
@@ -222,7 +239,7 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                           Row(
                             children: [
                               Text(
-                                'Total',
+                                'Total Paid',
                                 style: GoogleFonts.quicksand(
                                   color: Colors.white,
                                   fontSize: 15,
@@ -250,7 +267,6 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
                 child: GestureDetector(
                   onTap: () {
-                    // Print the booking API payload in the exact key order.
                     draft.printBookingPayload();
                     Navigator.of(context).push(
                       MaterialPageRoute(
@@ -286,69 +302,6 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _RefereeHeader extends StatelessWidget {
-  const _RefereeHeader({required this.official});
-  final RefereeOfficial official;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF2A1638), Color(0xFF1A1228)],
-        ),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Row(
-        children: [
-          RefereeAvatar(official: official, size: 52),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  official.name,
-                  style: GoogleFonts.quicksand(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  '${official.sport}  •  ${official.experienceYears} yrs  •  ${official.level}',
-                  style: GoogleFonts.quicksand(
-                    color: Colors.white54,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            width: 7,
-            height: 7,
-            decoration: const BoxDecoration(
-              color: Color(0xFF3DDC97),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            'Available',
-            style: GoogleFonts.quicksand(
-              color: const Color(0xFF3DDC97),
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
       ),
     );
   }

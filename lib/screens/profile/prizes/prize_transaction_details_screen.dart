@@ -6,7 +6,6 @@ import '../../../core/utils/prize_utils.dart';
 import 'package:provider/provider.dart';
 import 'prize_status_style.dart';
 import 'providers/prize_distribution_provider.dart';
-import '../../home/prize_details_screen_p.dart';
 
 class PrizeTransactionDetailsScreen extends StatefulWidget {
   const PrizeTransactionDetailsScreen({super.key, required this.prize});
@@ -62,16 +61,19 @@ class _PrizeTransactionDetailsScreenState
     final listDate = PrizeUtils.listDate(p);
     final detailDate = PrizeUtils.detailDate(p);
     final subtitle = [
-      reference,
+      if (reference.isNotEmpty) reference,
       if (listDate.isNotEmpty) listDate,
     ].join('  •  ');
 
     final banner = switch (payoutStatus) {
-      PayoutStatus.processing => 'Your payout is being processed.',
+      PayoutStatus.processing => 'Your prize is being processed.',
       PayoutStatus.pending =>
-        'Your payout is pending. It will be processed soon.',
+        'Your prize is pending.',
       PayoutStatus.failed =>
-        'This payout failed. Please contact support if it persists.',
+        'This prize processing failed. Please contact support if it persists.',
+      PayoutStatus.needsReview =>
+        'This prize requires review before wallet credit is confirmed.',
+      PayoutStatus.cancelled => 'This prize was cancelled.',
       PayoutStatus.credited => null,
     };
 
@@ -386,16 +388,18 @@ class _DistributionSection extends StatelessWidget {
 
   static Color _statusColor(String raw) {
     final s = raw.toUpperCase();
-    if (s.contains('FAIL') || s.contains('CANCEL'))
+    if (s.contains('FAIL') || s.contains('CANCEL')) {
       return const Color(0xFFE85A6B);
+    }
     if (s.contains('COMPLETE') ||
         s.contains('DISTRIBUTED') ||
         s.contains('CREDIT') ||
         s == 'PAID') {
       return AppColors.mintGreen;
     }
-    if (s.contains('PROGRESS') || s.contains('PROCESS'))
+    if (s.contains('PROGRESS') || s.contains('PROCESS')) {
       return const Color(0xFFFF8A1E);
+    }
     return const Color(0xFFE3A93D);
   }
 

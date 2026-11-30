@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:sporto/screens/Matches/Stats_Batting/TournamentDetailsScreenStats.dart';
+import 'package:sporto/screens/Matches/Stats_Batting/integrated_tournament_stats_screen.dart';
 
 class StatesTab extends StatefulWidget {
   const StatesTab({
@@ -18,6 +18,7 @@ class StatesTab extends StatefulWidget {
     this.rrr = '12.00',
     this.statusText = 'Hyd Highlanders need 22 runs in 12 balls',
     this.inningsBadge = '1',
+    this.tournamentId,
   });
 
   final List<dynamic> innings;
@@ -34,6 +35,7 @@ class StatesTab extends StatefulWidget {
   final String rrr;
   final String statusText;
   final String inningsBadge;
+  final int? tournamentId;
 
   static String _defaultResolveName(dynamic id, dynamic inlineName) =>
       inlineName?.toString() ?? 'Player';
@@ -483,12 +485,13 @@ class _StatesTabState extends State<StatesTab> {
                 Row(
                   children: [
                     GestureDetector(
-                      onTap: () {
+                      onTap: widget.tournamentId == null ? null : () {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) =>
-                                const TournamentDetailsScreen(),
+                            builder: (context) => IntegratedTournamentStatsScreen(
+                              tournamentId: widget.tournamentId!,
+                            ),
                           ),
                         );
                       },

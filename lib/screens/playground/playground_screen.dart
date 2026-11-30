@@ -6,7 +6,6 @@ import '../../models/playground_player_info.dart';
 import '../auth/providers/location_provider.dart';
 import '../home/providers/home_provider.dart';
 import '../home/widgets/home_search_bar.dart';
-import '../team/create_team_screen.dart';
 import '../team/playground_create_team_screen.dart';
 import '../team/team_detail_screen.dart';
 import 'join_team_list_screen.dart';

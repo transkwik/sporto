@@ -19,7 +19,10 @@ class TournamentCard extends StatelessWidget {
 
   String _formatAmount(dynamic amount) {
     if (amount == null) return '';
-    if (amount is num && amount >= 1000 && amount % 1000 == 0 && amount >= 100000) {
+    if (amount is num &&
+        amount >= 1000 &&
+        amount % 1000 == 0 &&
+        amount >= 100000) {
       return '₹${(amount / 1000).toStringAsFixed(0)}k';
     }
     if (amount is num) {
@@ -33,12 +36,22 @@ class TournamentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = (tournament['title'] ?? tournament['name'] ?? 'Unnamed Tournament').toString();
+    final title =
+        (tournament['title'] ?? tournament['name'] ?? 'Unnamed Tournament')
+            .toString();
     final sportName = tournament['sport']?['name']?.toString() ?? 'Sport';
     final location = _locationLabel();
-    final distance = tournament['distance_km']?.toString();
-    final startString = tournament['tournament_start_at'] ?? tournament['start_date'];
-    final regEndString = tournament['registration_end_at'] ?? tournament['end_date'];
+    final distance = (tournament['distance'] ?? tournament['distance_km'])
+        ?.toString();
+    final dates = tournament['dates'] is Map ? tournament['dates'] as Map : {};
+    final startString =
+        dates['tournament_start_at'] ??
+        tournament['tournament_start_at'] ??
+        tournament['start_date'];
+    final regEndString =
+        dates['registration_end_at'] ??
+        tournament['registration_end_at'] ??
+        tournament['end_date'];
 
     String dateLabel = 'TBA';
     try {
@@ -52,15 +65,34 @@ class TournamentCard extends StatelessWidget {
     try {
       if (regEndString != null) {
         final parsed = DateTime.parse(regEndString.toString());
-        footerLabel = 'Registration Ends : ${DateFormat('dd MMMM yyyy').format(parsed)}';
+        footerLabel =
+            'Registration Ends : ${DateFormat('dd MMMM yyyy').format(parsed)}';
       }
     } catch (_) {}
 
-    final prizeAmount = tournament['prize_amount'] ?? tournament['prize'];
-    final prize = prizeAmount == null || prizeAmount == 0 ? 'No Prize Pool' : _formatAmount(prizeAmount);
+    final prizeSummary = tournament['prize_summary'] is Map
+        ? tournament['prize_summary'] as Map
+        : {};
+    final prizeAmount =
+        prizeSummary['configured_amount'] ??
+        tournament['prize_amount'] ??
+        tournament['prize'];
+    final prize = prizeAmount == null || prizeAmount == 0
+        ? 'No Prize Pool'
+        : _formatAmount(prizeAmount);
 
-    final maxTeams = int.tryParse(tournament['maximum_teams']?.toString() ?? '') ?? 0;
-    final regTeams = int.tryParse(tournament['registered_teams']?.toString() ?? '') ?? 0;
+    final teams = tournament['teams'] is Map ? tournament['teams'] as Map : {};
+    final maxTeams =
+        int.tryParse(
+          (teams['maximum'] ?? tournament['maximum_teams'])?.toString() ?? '',
+        ) ??
+        0;
+    final regTeams =
+        int.tryParse(
+          (teams['registered'] ?? tournament['registered_teams'])?.toString() ??
+              '',
+        ) ??
+        0;
     final progress = maxTeams > 0 ? (regTeams / maxTeams).clamp(0.0, 1.0) : 0.0;
     final isFootball = sportName.toLowerCase() == 'football';
 
@@ -105,7 +137,9 @@ class TournamentCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(10),
                     color: const Color(0xFF1A241C),
-                    border: Border.all(color: AppColors.mintGreen.withValues(alpha: 0.45)),
+                    border: Border.all(
+                      color: AppColors.mintGreen.withValues(alpha: 0.45),
+                    ),
                   ),
                   child: Text(
                     initials,
@@ -135,12 +169,19 @@ class TournamentCard extends StatelessWidget {
                       if (isFootball)
                         Text(
                           '$sportName  •  $maxTeams Teams',
-                          style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                          style: GoogleFonts.quicksand(
+                            color: Colors.white54,
+                            fontSize: 12,
+                          ),
                         )
                       else
                         Row(
                           children: [
-                            const Icon(Icons.location_on_rounded, color: Color(0xFF5AC8FA), size: 13),
+                            const Icon(
+                              Icons.location_on_rounded,
+                              color: Color(0xFF5AC8FA),
+                              size: 13,
+                            ),
                             const SizedBox(width: 3),
                             Flexible(
                               child: Text(
@@ -157,9 +198,16 @@ class TournamentCard extends StatelessWidget {
                             if (distance != null && distance.isNotEmpty) ...[
                               Text(
                                 '  •  ',
-                                style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 12),
+                                style: GoogleFonts.quicksand(
+                                  color: Colors.white38,
+                                  fontSize: 12,
+                                ),
                               ),
-                              const Icon(Icons.near_me_rounded, color: Color(0xFF5AC8FA), size: 12),
+                              const Icon(
+                                Icons.near_me_rounded,
+                                color: Color(0xFF5AC8FA),
+                                size: 12,
+                              ),
                               const SizedBox(width: 2),
                               Text(
                                 distance,
@@ -175,14 +223,22 @@ class TournamentCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: Color(0xFFE3A93D), size: 22),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFFE3A93D),
+                  size: 22,
+                ),
               ],
             ),
             const SizedBox(height: 8),
             if (isFootball)
               Row(
                 children: [
-                  const Icon(Icons.emoji_events_rounded, color: AppColors.amberAccent, size: 15),
+                  const Icon(
+                    Icons.emoji_events_rounded,
+                    color: AppColors.amberAccent,
+                    size: 15,
+                  ),
                   const SizedBox(width: 4),
                   Text(
                     prize,
@@ -194,14 +250,21 @@ class TournamentCard extends StatelessWidget {
                   ),
                   Text(
                     '  •  Start On: $dateLabel',
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 12,
+                    ),
                   ),
                 ],
               )
             else
               Row(
                 children: [
-                  const Icon(Icons.emoji_events_rounded, color: AppColors.amberAccent, size: 15),
+                  const Icon(
+                    Icons.emoji_events_rounded,
+                    color: AppColors.amberAccent,
+                    size: 15,
+                  ),
                   const SizedBox(width: 4),
                   Text(
                     prize,
@@ -230,7 +293,10 @@ class TournamentCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 Text(
                   '$regTeams/$maxTeams',
-                  style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 11.5),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white38,
+                    fontSize: 11.5,
+                  ),
                 ),
               ],
             ),
@@ -239,12 +305,18 @@ class TournamentCard extends StatelessWidget {
               children: [
                 Text(
                   '$maxTeams Teams',
-                  style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 11.5),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white54,
+                    fontSize: 11.5,
+                  ),
                 ),
                 const Spacer(),
                 Text(
                   footerLabel,
-                  style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 11),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white38,
+                    fontSize: 11,
+                  ),
                 ),
               ],
             ),

@@ -36,8 +36,9 @@ class WalletUtils {
 
   static String directionLabel(Map t) {
     final c = isCredit(t);
-    if (c == null)
+    if (c == null) {
       return direction(t).isEmpty ? '' : PrizeUtils.prettify(direction(t));
+    }
     return c ? 'Credit' : 'Debit';
   }
 
@@ -80,12 +81,14 @@ class WalletUtils {
 
   static IconData icon(Map t) {
     final ty = type(t).toUpperCase();
-    if (ty.contains('PRIZE') || ty.contains('AWARD'))
+    if (ty.contains('PRIZE') || ty.contains('AWARD')) {
       return Icons.emoji_events_rounded;
+    }
     if (ty.contains('REFUND')) return Icons.replay_rounded;
     if (ty.contains('TIP')) return Icons.celebration_rounded;
-    if (ty.contains('WITHDRAW') || ty.contains('PAYOUT'))
+    if (ty.contains('WITHDRAW') || ty.contains('PAYOUT')) {
       return Icons.account_balance_rounded;
+    }
     if (ty.contains('SPONSOR')) return Icons.handshake_rounded;
     if (ty.contains('PAYMENT') ||
         ty.contains('REGISTRATION') ||

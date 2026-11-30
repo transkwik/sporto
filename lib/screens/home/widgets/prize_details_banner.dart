@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:sporto/screens/home/prize_calculation_screen.dart';
-import 'package:sporto/screens/home/prize_credited_screen.dart';
-import 'package:sporto/screens/home/prize_details_screen.dart';
+import 'package:sporto/screens/profile/prizes/my_prizes_screen.dart';
 import '../../../core/apiServices/user_api.dart';
 import '../../../core/constants/app_assets.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/prize_utils.dart';
-import '../prize_details_screen_p.dart';
 
 /// Loads the user's latest prize payout and shows [PrizeDetailsBanner] for it.
 /// Renders nothing while loading, on error, or when the user has no prizes.
@@ -109,7 +106,7 @@ class _LatestPrizeBannerState extends State<LatestPrizeBanner> {
         onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => PrizeDetailsScreen(
+              builder: (_) => MyPrizesScreen(
                 tournamentId: PrizeUtils.tournamentId(p)!,
                 tournamentName: PrizeUtils.tournamentName(p),
               ),
@@ -139,7 +136,9 @@ class PrizeDetailsBanner extends StatelessWidget {
 
   String get _statusText => switch (PrizeUtils.status(payout)) {
     PayoutStatus.credited => 'Your prize has been credited.',
+    PayoutStatus.needsReview => 'Your prize requires review.',
     PayoutStatus.failed => 'Your prize payout failed.',
+    PayoutStatus.cancelled => 'Your prize was cancelled.',
     PayoutStatus.processing => 'Your prize is being processed.',
     PayoutStatus.pending => 'Your prize is pending.',
   };

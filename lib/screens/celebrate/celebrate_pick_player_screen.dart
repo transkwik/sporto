@@ -13,7 +13,6 @@ class CelebratePickPlayerScreen extends StatelessWidget {
   final CelebrateCampaign campaign;
 
   static const _pink = Color(0xFFE85AD4);
-  static const _gold = Color(0xFFE3A93D);
 
   void _tipPlayer(BuildContext context, CelebrateChampionPlayer player) {
     Navigator.of(context).push(

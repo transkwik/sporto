@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../models/sport_category.dart';
 
 /// Circular glass icon with a label underneath, used for the sport
 /// quick-filter row on the home dashboard.

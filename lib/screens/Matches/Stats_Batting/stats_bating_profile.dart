@@ -95,7 +95,7 @@ class PlayerProfilePage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: purple.withOpacity(0.65), width: 1),
+        border: Border.all(color: purple.withValues(alpha: 0.65), width: 1),
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -108,7 +108,7 @@ class PlayerProfilePage extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: Text(
               '#P-0101',
-              style: TextStyle(color: muted.withOpacity(0.7), fontSize: 13),
+              style: TextStyle(color: muted.withValues(alpha: 0.7), fontSize: 13),
             ),
           ),
           const SizedBox(height: 0),
@@ -165,9 +165,9 @@ class PlayerProfilePage extends StatelessWidget {
     return Container(
       height: 68,
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.035),
+        color: Colors.white.withValues(alpha: 0.035),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: green.withOpacity(0.12)),
+        border: Border.all(color: green.withValues(alpha: 0.12)),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

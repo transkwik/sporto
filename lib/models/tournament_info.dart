@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 /// Static design-time model for a row in the "Browse Tournaments" list on
 /// the home dashboard. No persistence/network layer — purely for UI
 /// presentation.
-import 'package:intl/intl.dart';
 
 class TournamentInfo {
   const TournamentInfo({

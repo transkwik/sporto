@@ -143,7 +143,7 @@ class RefereeOfficialCard extends StatelessWidget {
                       const Icon(Icons.star_rounded, color: Color(0xFFE3A93D), size: 14),
                       const SizedBox(width: 3),
                       Text(
-                        '${official.rating}  •  ${official.matches} matches',
+                        '${official.ratingDisplayLabel} (${official.reviewCount})  •  ${official.matches} ${official.matches == 1 ? 'match' : 'matches'}',
                         style: GoogleFonts.quicksand(color: Colors.white70, fontSize: 12),
                       ),
                     ],
@@ -153,15 +153,20 @@ class RefereeOfficialCard extends StatelessWidget {
                     children: [
                       const Icon(Icons.location_on_rounded, color: Color(0xFFE35A4A), size: 13),
                       const SizedBox(width: 3),
-                      Text(
-                        '${official.distanceKm} km away',
-                        style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                      Expanded(
+                        child: Text(
+                          official.distanceDisplayLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                        ),
                       ),
                     ],
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -196,7 +201,7 @@ class RefereeOfficialCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'per match',
+                  official.feeSubtitle,
                   style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 11),
                 ),
               ],

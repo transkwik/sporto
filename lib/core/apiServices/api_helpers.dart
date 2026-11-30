@@ -32,7 +32,7 @@ class ApiHelper {
 
   /// ================= STATUS CHECK =================
   Future<bool> _handleResponseStatus(int statusCode) async {
-    if (statusCode == 401 || statusCode == 403) {
+    if (statusCode == 401) {
       await handleSessionExpired();
       return false;
     }
@@ -440,7 +440,7 @@ class ApiHelper {
       'Authorization': 'Bearer $authCode',
       'Content-Type': 'application/json',
     });
-    log('BODY -> ${params}');
+    log('BODY -> $params');
     if (params != null && params.isNotEmpty) {
       request.body = json.encode(params);
       log('BODY -> ${json.encode(params)}');

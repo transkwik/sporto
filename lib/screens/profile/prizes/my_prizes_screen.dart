@@ -10,7 +10,10 @@ import 'providers/my_prizes_provider.dart';
 import '../bank/withdraw_to_bank_screen.dart';
 
 class MyPrizesScreen extends StatefulWidget {
-  const MyPrizesScreen({super.key});
+  const MyPrizesScreen({super.key, this.tournamentId, this.tournamentName});
+
+  final int? tournamentId;
+  final String? tournamentName;
 
   @override
   State<MyPrizesScreen> createState() => _MyPrizesScreenState();
@@ -21,7 +24,7 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
   void initState() {
     super.initState();
     final provider = context.read<MyPrizesProvider>();
-    provider.reset();
+    provider.reset(tournamentId: widget.tournamentId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) provider.fetchMyPrizes();
     });
@@ -32,7 +35,9 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.authBackgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: AppColors.authBackgroundGradient,
+        ),
         child: SafeArea(
           child: Column(
             children: [
@@ -42,12 +47,18 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
                   children: [
                     GlassBackButton(onTap: () => Navigator.of(context).pop()),
                     const SizedBox(width: 10),
-                    Text(
-                      'My Prizes',
-                      style: GoogleFonts.quicksand(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Text(
+                        widget.tournamentName?.isNotEmpty == true
+                            ? '${widget.tournamentName} Prizes'
+                            : 'My Prizes',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.quicksand(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
@@ -67,7 +78,9 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
 
   Widget _buildBody(MyPrizesProvider prov) {
     if (prov.isLoading) {
-      return const Center(child: CircularProgressIndicator(color: AppColors.mintGreen));
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.mintGreen),
+      );
     }
     if (prov.error != null) {
       return _MessageView(
@@ -86,6 +99,8 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
       ('Processing (${prov.count(PayoutStatus.processing)})', false),
       ('Credited (${prov.count(PayoutStatus.credited)})', false),
       ('Failed (${prov.count(PayoutStatus.failed)})', true),
+      ('Needs Review (${prov.count(PayoutStatus.needsReview)})', true),
+      ('Cancelled (${prov.count(PayoutStatus.cancelled)})', false),
     ];
 
     return RefreshIndicator(
@@ -110,7 +125,7 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Total Earned',
+                        'Credited',
                         style: GoogleFonts.quicksand(
                           color: Colors.black87,
                           fontSize: 12.5,
@@ -122,7 +137,10 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          PrizeUtils.formatMoney(prov.creditedAmount, prov.currency),
+                          PrizeUtils.formatMoney(
+                            prov.creditedAmount,
+                            prov.currency,
+                          ),
                           style: GoogleFonts.quicksand(
                             color: Colors.black,
                             fontSize: 24,
@@ -136,11 +154,16 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
                 GestureDetector(
                   onTap: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const WithdrawToBankScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const WithdrawToBankScreen(),
+                      ),
                     );
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF2A2410),
                       borderRadius: BorderRadius.circular(20),
@@ -179,7 +202,10 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: _StatTile(
-                  value: PrizeUtils.formatMoney(prov.pendingAmount, prov.currency),
+                  value: PrizeUtils.formatMoney(
+                    prov.pendingAmount,
+                    prov.currency,
+                  ),
                   label: 'Pending',
                   valueColor: Colors.white,
                 ),
@@ -216,7 +242,9 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
                     decoration: BoxDecoration(
                       color: bg,
                       borderRadius: BorderRadius.circular(18),
-                      border: selected ? null : Border.all(color: AppColors.glassBorder),
+                      border: selected
+                          ? null
+                          : Border.all(color: AppColors.glassBorder),
                     ),
                     child: Text(
                       label,
@@ -237,11 +265,20 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
               padding: const EdgeInsets.only(top: 48),
               child: Column(
                 children: [
-                  const Icon(Icons.emoji_events_outlined, color: Colors.white24, size: 44),
+                  const Icon(
+                    Icons.emoji_events_outlined,
+                    color: Colors.white24,
+                    size: 44,
+                  ),
                   const SizedBox(height: 10),
                   Text(
-                    prov.prizes.isEmpty ? 'No prizes yet' : 'No prizes in this category',
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 14),
+                    prov.prizes.isEmpty
+                        ? 'No prizes yet'
+                        : 'No prizes in this category',
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 14,
+                    ),
                   ),
                 ],
               ),
@@ -253,7 +290,8 @@ class _MyPrizesScreenState extends State<MyPrizesScreen> {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => PrizeTransactionDetailsScreen(prize: prize),
+                      builder: (_) =>
+                          PrizeTransactionDetailsScreen(prize: prize),
                     ),
                   );
                 },
@@ -298,7 +336,10 @@ class _MessageView extends StatelessWidget {
             GestureDetector(
               onTap: onAction,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFE3A93D),
                   borderRadius: BorderRadius.circular(20),
@@ -357,7 +398,11 @@ class _StatTile extends StatelessWidget {
           Text(
             label,
             textAlign: TextAlign.center,
-            style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 11.5, height: 1.2),
+            style: GoogleFonts.quicksand(
+              color: Colors.white54,
+              fontSize: 11.5,
+              height: 1.2,
+            ),
           ),
         ],
       ),
@@ -376,7 +421,9 @@ class _PrizeRow extends StatelessWidget {
     final style = PrizeStatusStyle.of(PrizeUtils.status(prize));
     final tournamentName = PrizeUtils.tournamentName(prize);
     final team = PrizeUtils.teamName(prize);
-    final tournamentLine = team == null ? tournamentName : '$tournamentName  •  $team';
+    final tournamentLine = team == null
+        ? tournamentName
+        : '$tournamentName  •  $team';
     final date = PrizeUtils.listDate(prize);
 
     return GestureDetector(
@@ -394,14 +441,21 @@ class _PrizeRow extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(Icons.emoji_events_outlined, color: Colors.white70, size: 15),
+                const Icon(
+                  Icons.emoji_events_outlined,
+                  color: Colors.white70,
+                  size: 15,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     tournamentLine,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white70, fontSize: 12.5),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white70,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
               ],
@@ -417,7 +471,11 @@ class _PrizeRow extends StatelessWidget {
                     color: const Color(0xFF141820),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(PrizeUtils.icon(prize), color: Colors.white70, size: 18),
+                  child: Icon(
+                    PrizeUtils.icon(prize),
+                    color: Colors.white70,
+                    size: 18,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -472,7 +530,10 @@ class _PrizeRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         date,
-                        style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 11),
+                        style: GoogleFonts.quicksand(
+                          color: Colors.white38,
+                          fontSize: 11,
+                        ),
                       ),
                     ],
                   ],

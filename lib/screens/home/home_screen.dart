@@ -2,33 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:sporto/screens/home/Individual_player_award/Individual_Player_Award_card.dart';
-import 'package:sporto/screens/home/Individual_player_award/Individual_Player_Award_deatisl.dart'
-    show PrizeDetailsScreenindividualPrise;
+import '../../core/apiServices/user_api.dart';
 import 'providers/home_provider.dart';
 import '../auth/providers/auth_provider.dart';
 import '../auth/providers/location_provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/match_info.dart';
-import '../../models/sport_category.dart';
+import '../../models/match_data_parser.dart';
 import '../Matches/lmatch_detail_screen.dart';
 import '../Matches/Matches_screen.dart';
 import '../live_matches/live_matches_screen.dart';
 import '../playground/playground_screen.dart';
+import '../playground/join_team_list_screen.dart';
 import '../profile/profile_screen.dart';
 import '../profile/notifications/notifications_screen.dart';
+import '../profile/notifications/providers/notification_provider.dart';
 import '../celebrate/celebrate_screen.dart';
 import '../sponsor/sponsor_screen.dart';
 import '../referees/referee_hub_screen.dart';
 import '../profile/wallet/wallet_transactions_screen.dart';
+import '../profile/wallet/providers/wallet_provider.dart';
 import '../../routes/app_routes.dart';
 import 'attention_hub_screen.dart';
-import '../team_up/team_up_screen.dart';
 import '../tournament/tournament_detail_screen.dart';
 import '../tournament/tournaments_list_screen.dart';
 import 'widgets/ads_banner.dart';
 import 'widgets/attention_banner.dart';
-import 'widgets/prize_details_banner.dart';
+import 'widgets/completed_tournament_hero.dart';
 import 'widgets/home_bottom_nav.dart';
 import 'widgets/home_header.dart';
 import 'widgets/home_shortcut_strip.dart';
@@ -115,12 +115,12 @@ class _HomeScreenState extends State<HomeScreen> {
             bottom: false,
             child: IndexedStack(
               index: _tabIndex,
-              children: const [
-                _HomeTabBody(),
-                LiveMatchesScreen(),
-                MatchesScreen(),
-                PlaygroundScreen(),
-                ProfileScreen(),
+              children: [
+                const _HomeTabBody(),
+                ChangeNotifierProvider(create: (_) => HomeProvider(), child: const LiveMatchesScreen()),
+                ChangeNotifierProvider(create: (_) => HomeProvider(), child: const MatchesScreen()),
+                const PlaygroundScreen(),
+                const ProfileScreen(),
               ],
             ),
           ),
@@ -167,7 +167,9 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
       );
       homeProvider.fetchLiveMatches('', isRefresh: true);
       homeProvider.fetchUpcomingMatches('', isRefresh: true);
-      homeProvider.fetchInvitations(isRefresh: true);
+      homeProvider.fetchInvitations(isRefresh: true, perPage: 1);
+      homeProvider.fetchCaptainJoinRequests();
+      _refreshProfile();
     });
   }
 
@@ -206,6 +208,8 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
   Future<void> _onRefresh() async {
     final homeProvider = Provider.of<HomeProvider>(context, listen: false);
     final locProvider = Provider.of<LocationProvider>(context, listen: false);
+    final walletProvider = context.read<WalletProvider>();
+    final notificationProvider = context.read<NotificationProvider>();
 
     // Refresh sports list
     await homeProvider.fetchSports();
@@ -217,13 +221,16 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
               '';
 
     // Refresh matches
-    homeProvider.fetchLiveMatches(sportId, isRefresh: true);
-    homeProvider.fetchUpcomingMatches(sportId, isRefresh: true);
+    final live = homeProvider.fetchLiveMatches(sportId, isRefresh: true);
+    final upcoming = homeProvider.fetchUpcomingMatches(
+      sportId,
+      isRefresh: true,
+    );
 
     // Refresh tournaments
     double? lat = locProvider.latitude != 0.0 ? locProvider.latitude : null;
     double? lng = locProvider.longitude != 0.0 ? locProvider.longitude : null;
-    homeProvider.fetchTournaments(
+    final tournaments = homeProvider.fetchTournaments(
       isRefresh: true,
       lat: lat,
       lng: lng,
@@ -231,10 +238,46 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
     );
 
     // Refresh pending invitations
-    homeProvider.fetchInvitations(isRefresh: true);
+    final invitations = homeProvider.fetchInvitations(
+      isRefresh: true,
+      perPage: 1,
+    );
+    final joinRequests = homeProvider.fetchCaptainJoinRequests();
+    final profile = _refreshProfile();
+    final balance = walletProvider.fetchBalanceOnly();
+    final unread = notificationProvider.fetchUnreadCount();
 
     // Reload the prize banner
     if (mounted) setState(() => _prizeRefresh++);
+    await Future.wait([
+      live,
+      upcoming,
+      tournaments,
+      invitations,
+      joinRequests,
+      profile,
+      balance,
+      unread,
+    ]);
+  }
+
+  Future<void> _refreshProfile() async {
+    try {
+      final response = await UserApis().getProfile();
+      if (!mounted ||
+          response is! Map ||
+          response['success'] != true ||
+          response['data'] is! Map) {
+        return;
+      }
+      final auth = context.read<AuthProvider>();
+      auth.saveCheckResponce({
+        ...?auth.checkResponse,
+        ...Map<String, dynamic>.from(response['data'] as Map),
+      });
+    } catch (_) {
+      // The cached profile remains visible when this request fails.
+    }
   }
 
   @override
@@ -263,7 +306,6 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           HomeHeader(
-            walletBalance: '₹ 500',
             onAddFunds: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
@@ -283,7 +325,7 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
           Consumer<HomeProvider>(
             builder: (context, homeProvider, _) {
               return AttentionBanner(
-                count: homeProvider.pendingInvitationsCount,
+                count: homeProvider.attentionCount,
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
@@ -296,17 +338,7 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
           ),
 
           const SizedBox(height: 12),
-          IndividualPlayerAwardCard(
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const PrizeDetailsScreenindividualPrise(),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          LatestPrizeBanner(key: ValueKey(_prizeRefresh)),
+          CompletedTournamentHero(key: ValueKey(_prizeRefresh)),
           Consumer<HomeProvider>(
             builder: (context, homeProvider, child) {
               final liveMatches = homeProvider.liveMatchesList;
@@ -351,8 +383,11 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
                       separatorBuilder: (_, __) => const SizedBox(width: 16),
                       itemBuilder: (context, index) {
                         final matchData = liveMatches[index];
-                        final match = matchData['match'];
-                        final status = match?['status'] ?? 'Scheduled';
+                        final id = int.tryParse(
+                          matchData['id']?.toString() ?? '',
+                        );
+                        if (id == null) return const SizedBox.shrink();
+                        final status = MatchDataParser.liveStatus(matchData);
 
                         final sportName =
                             matchData['sport']?['name'] ?? 'Unknown Sport';
@@ -368,54 +403,31 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
                           title = formatName.toString();
                         }
 
-                        final teams =
-                            matchData['teams'] as List<dynamic>? ?? [];
-                        final teamA = teams.isNotEmpty
-                            ? teams[0]['name']
-                            : 'Team A';
-                        final teamB = teams.length > 1
-                            ? teams[1]['name']
-                            : 'Team B';
-
-                        String scoreA = '0/0';
-                        String scoreB = '0/0';
-
-                        if (teams.isNotEmpty) {
-                          final t1Id = teams[0]['id']?.toString();
-                          final scoringData =
-                              matchData['scoring']?['score']?['teams'];
-
-                          if (scoringData != null &&
-                              t1Id != null &&
-                              scoringData[t1Id] != null) {
-                            final sc1 =
-                                scoringData[t1Id]['score']?.toString() ?? '0';
-                            final w1 = scoringData[t1Id]['wickets']?.toString();
-                            scoreA = w1 != null ? '$sc1/$w1' : sc1;
-                          }
-
-                          if (teams.length > 1) {
-                            final t2Id = teams[1]['id']?.toString();
-                            if (scoringData != null &&
-                                t2Id != null &&
-                                scoringData[t2Id] != null) {
-                              final sc2 =
-                                  scoringData[t2Id]['score']?.toString() ?? '0';
-                              final w2 = scoringData[t2Id]['wickets']
-                                  ?.toString();
-                              scoreB = w2 != null ? '$sc2/$w2' : sc2;
-                            }
-                          }
-                        }
+                        final teamA = MatchDataParser.team(
+                          matchData,
+                          isA: true,
+                        );
+                        final teamB = MatchDataParser.team(
+                          matchData,
+                          isA: false,
+                        );
+                        final scoreA = MatchDataParser.score(
+                          matchData,
+                          teamA.id,
+                        );
+                        final scoreB = MatchDataParser.score(
+                          matchData,
+                          teamB.id,
+                        );
 
                         final matchInfo = MatchInfo(
-                          id: match['id'] as int? ?? 0,
+                          id: id,
                           sport: sportName,
                           title: title,
-                          teamA: teamA,
-                          teamB: teamB,
-                          scoreA: scoreA,
-                          scoreB: scoreB,
+                          teamA: teamA.name,
+                          teamB: teamB.name,
+                          scoreA: scoreA.score,
+                          scoreB: scoreB.score,
                           status: status,
                         );
 
@@ -457,25 +469,14 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
                   );
                 }
 
-                final sports = homeProvider.sportsList.isEmpty
-                    ? [
-                        {
-                          'label': 'All',
-                          'icon': Icons.apps_rounded,
-                          'id': null,
-                        },
-                        ...dummySportCategories.map(
-                          (c) => {'label': c.label, 'icon': c.icon, 'id': c.id},
-                        ),
-                      ]
-                    : [
-                        {
-                          'label': 'All',
-                          'icon': Icons.apps_rounded,
-                          'id': null,
-                        },
-                        ...homeProvider.sportsList,
-                      ];
+                final sports = [
+                  <String, dynamic>{
+                    'label': 'All',
+                    'icon': Icons.apps_rounded,
+                    'id': null,
+                  },
+                  ...homeProvider.sportsList,
+                ];
 
                 return ListView.separated(
                   scrollDirection: Axis.horizontal,
@@ -529,17 +530,27 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
           const SizedBox(height: 22),
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: QuickActionButton(
                   icon: Icons.groups_rounded,
                   label: 'My Teams',
+                  onTap: () =>
+                      Navigator.of(context).pushNamed(AppRoutes.myTeams),
                 ),
               ),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: QuickActionButton(
                   icon: Icons.event_note_rounded,
                   label: 'Fixtures',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: const Text('Matches')),
+                        body: const MatchesScreen(),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -557,9 +568,9 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
 
           HomeShortcutStrip(
             onTeamUp: () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const TeamUpScreen()));
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const JoinTeamListScreen()),
+              );
             },
             onVenues: () {
               Navigator.of(context).push(
@@ -645,8 +656,11 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
                       separatorBuilder: (_, __) => const SizedBox(width: 16),
                       itemBuilder: (context, index) {
                         final matchData = upcomingMatches[index];
-                        final match = matchData['match'];
-                        final status = match?['status'] ?? 'Scheduled';
+                        final id = int.tryParse(
+                          matchData['id']?.toString() ?? '',
+                        );
+                        if (id == null) return const SizedBox.shrink();
+                        final status = MatchDataParser.startsIn(matchData);
 
                         final sportName =
                             matchData['sport']?['name'] ?? 'Unknown Sport';
@@ -662,25 +676,30 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
                           title = formatName.toString();
                         }
 
-                        final teams =
-                            matchData['teams'] as List<dynamic>? ?? [];
-                        final teamA = teams.isNotEmpty
-                            ? teams[0]['name']
-                            : 'Team A';
-                        final teamB = teams.length > 1
-                            ? teams[1]['name']
-                            : 'Team B';
-
-                        // Since NextMatchCard needs a lot of detailed info not present in the basic
-                        // upcoming match API (like maxPlayers, regFee), we'll use LiveMatchSpotlightCard
-                        // which handles basic MatchInfo gracefully, as we did in MatchesScreen.
+                        final teamA = MatchDataParser.team(
+                          matchData,
+                          isA: true,
+                        );
+                        final teamB = MatchDataParser.team(
+                          matchData,
+                          isA: false,
+                        );
+                        final scoreA = MatchDataParser.score(
+                          matchData,
+                          teamA.id,
+                        );
+                        final scoreB = MatchDataParser.score(
+                          matchData,
+                          teamB.id,
+                        );
                         final matchInfo = MatchInfo(
+                          id: id,
                           sport: sportName,
                           title: title,
-                          teamA: teamA,
-                          teamB: teamB,
-                          scoreA: '0/0',
-                          scoreB: '0/0',
+                          teamA: teamA.name,
+                          teamB: teamB.name,
+                          scoreA: scoreA.score,
+                          scoreB: scoreB.score,
                           status: status,
                         );
 
@@ -688,9 +707,18 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
                           width: MediaQuery.of(context).size.width * 0.85,
                           child: LiveMatchSpotlightCard(
                             match: matchInfo,
-                            onWatch:
-                                () {}, // Detail screen navigation can be added here
-                            onTap: () {},
+                            onWatch: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    LiveMatchDetailScreen(matchId: id),
+                              ),
+                            ),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    LiveMatchDetailScreen(matchId: id),
+                              ),
+                            ),
                           ),
                         );
                       },

@@ -191,11 +191,12 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
                 );
               }
             } else {
-              if (mounted)
+              if (mounted) {
                 MCP.showMessage(
                   context,
                   res?['message'] ?? "Failed to add player",
                 );
+              }
             }
           } catch (e) {
             if (mounted) {
@@ -244,7 +245,7 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
       playerName: player.name,
       teamName: teamName,
     );
-    if (confirmed) {
+    if (confirmed && mounted) {
       if (_createdTeamId != null) {
         showDialog(
           context: context,

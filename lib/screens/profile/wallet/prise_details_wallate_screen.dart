@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sporto/models/prize_details_info.dart';
-import 'package:sporto/screens/profile/wallet/prize_calculation_wallate_screen.dart';
-import 'package:sporto/screens/profile/wallet/prise_distubution_wallate_screen.dart';
-import 'package:sporto/screens/profile/wallet/my_tournament_details_wallate_screen.dart';
 
 class PrizeDetailsWallateScreen extends StatefulWidget {
   const PrizeDetailsWallateScreen({
@@ -29,28 +26,6 @@ class _PrizeDetailsWallateScreenState extends State<PrizeDetailsWallateScreen> {
 
   TextStyle get _mutedStyle =>
       GoogleFonts.quicksand(color: _muted, fontSize: 11.5);
-
-  void _openCalculation() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PrizeCalculationWallateScreen(details: widget.details),
-      ),
-    );
-  }
-
-  void _openDistribution() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PrizeDistributionWallateScreen(details: widget.details),
-      ),
-    );
-  }
-
-  void _openTournamentDetails() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => MyTournamentDetailswallateScreen()),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {

@@ -11,7 +11,6 @@ import 'register_tournament.dart';
 import 'widgets/team_card.dart';
 import 'widgets/edit_team_dialog.dart';
 import 'add_players_screen.dart';
-import '../tournament/dummy_tournament_nav_data.dart';
 
 int requiredPlayersForTournament(Map<String, dynamic> tournament) {
   final List<dynamic> allRules = [
@@ -400,8 +399,9 @@ class _SelectTeamScreenState extends State<SelectTeamScreen> {
                                         playerData as Map<String, dynamic>;
                                     final teamPlayerId =
                                         player['team_player_id'] as int?;
-                                    if (teamPlayerId == null)
+                                    if (teamPlayerId == null) {
                                       return const SizedBox.shrink();
+                                    }
 
                                     final selected = _selectedPlayerIds
                                         .contains(teamPlayerId);

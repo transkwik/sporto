@@ -41,7 +41,7 @@ class SpotoPointsCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF8A4C).withOpacity(0.18),
+            color: const Color(0xFFFF8A4C).withValues(alpha: 0.18),
             blurRadius: 16,
             spreadRadius: 1,
           ),

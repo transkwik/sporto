@@ -166,7 +166,7 @@ class _GraphPageState extends State<GraphPage> {
                         drawVerticalLine: false,
                         horizontalInterval: 3,
                         getDrawingHorizontalLine: (_) => FlLine(
-                          color: Colors.redAccent.withOpacity(0.35),
+                          color: Colors.redAccent.withValues(alpha: 0.35),
                           strokeWidth: 0.6,
                           dashArray: [4, 4],
                         ),
@@ -342,7 +342,7 @@ class _GraphPageState extends State<GraphPage> {
                         drawVerticalLine: false,
                         horizontalInterval: 20,
                         getDrawingHorizontalLine: (_) => FlLine(
-                          color: Colors.redAccent.withOpacity(0.3),
+                          color: Colors.redAccent.withValues(alpha: 0.3),
                           strokeWidth: 0.6,
                           dashArray: [4, 4],
                         ),
@@ -582,100 +582,6 @@ class _Card extends StatelessWidget {
     ),
     child: child,
   );
-}
-
-class _Header extends StatelessWidget {
-  const _Header();
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-    child: Row(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: const Color(0xFF1A1A22),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.chevron_left, size: 22),
-        ),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            Text(
-              'Asia Cup 2026',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            SizedBox(height: 2),
-            Row(
-              children: [
-                Text(
-                  'Quarter Final',
-                  style: TextStyle(fontSize: 10, color: AppColors.green),
-                ),
-                SizedBox(width: 6),
-                Text(
-                  '•',
-                  style: TextStyle(fontSize: 10, color: AppColors.grey),
-                ),
-                SizedBox(width: 6),
-                Icon(
-                  Icons.location_on_outlined,
-                  size: 11,
-                  color: AppColors.grey,
-                ),
-                SizedBox(width: 2),
-                Text(
-                  'Hyderabad',
-                  style: TextStyle(fontSize: 10, color: AppColors.grey),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
-}
-
-class _TabsBar extends StatelessWidget {
-  const _TabsBar();
-  @override
-  Widget build(BuildContext context) {
-    const tabs = ['Scorecard', 'Info', 'States', 'Graph', 'Commentary'];
-    return Container(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Colors.white10)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: tabs.map((t) {
-          final sel = t == 'Graph';
-          return Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: sel ? AppColors.orange : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-            ),
-            child: Text(
-              t,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
-                color: sel ? Colors.white : AppColors.grey,
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
 }
 
 class _ScoreCard extends StatelessWidget {

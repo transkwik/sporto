@@ -1,491 +1,294 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../../../core/apiServices/user_api.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/glass_back_button.dart';
 
-/// Profile → My Statistics: per-sport stats with a sport selector.
+/// Authenticated player's own profile statistics, separate from tournament boards.
 class MyStatastcs extends StatefulWidget {
   const MyStatastcs({super.key, this.onNewSport});
-
-  /// Called when "+ New Sport" is tapped.
   final VoidCallback? onNewSport;
-
   @override
   State<MyStatastcs> createState() => _MyStatastcsState();
 }
 
-class _SportChip {
-  const _SportChip(this.label, this.icon);
-  final String label;
-  final IconData icon;
-}
-
 class _MyStatastcsState extends State<MyStatastcs> {
-  int _selected = 0;
+  Map<String, dynamic> _data = {};
+  String? _selectedSport;
+  bool _loading = true;
+  String? _error;
+  int _request = 0;
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
 
-  static const _sports = [
-    _SportChip('Cricket', Icons.sports_cricket),
-    _SportChip('Football', Icons.sports_soccer),
-    _SportChip('Football', Icons.sports_soccer),
-    _SportChip('Football', Icons.sports_soccer),
-    _SportChip('Basketball', Icons.sports_basketball),
-    _SportChip('Tennis', Icons.sports_tennis),
-    _SportChip('Hockey', Icons.sports_hockey),
-    _SportChip('Volleyball', Icons.sports_volleyball),
-  ];
+  Map<String, dynamic> _map(dynamic value) =>
+      value is Map ? Map<String, dynamic>.from(value) : {};
+  String _text(dynamic value, [String fallback = '—']) =>
+      value == null || value.toString().isEmpty ? fallback : value.toString();
+  Future<void> _fetch({String? sport}) async {
+    final request = ++_request;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final response = _map(
+        await UserApis().getOwnPlayerStatistics(sport: sport),
+      );
+      if (!mounted || request != _request) return;
+      if (response['success'] != true || response['data'] is! Map) {
+        setState(() {
+          _loading = false;
+          _error = _text(
+            response['message'] ?? response['error'],
+            'Statistics unavailable.',
+          );
+        });
+        return;
+      }
+      final data = _map(response['data']);
+      final active = data['active_sport'];
+      setState(() {
+        _data = data;
+        _selectedSport = active is Map
+            ? _text(active['code'] ?? active['name'], '')
+            : _text(active, sport ?? '');
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() {
+          _loading = false;
+          _error = 'Statistics unavailable.';
+        });
+      }
+    }
+  }
 
-  // Colors taken from the design
-  static const _chipGreen = Color(0xFF27B86F);
-  static const _amber = Color(0xFFF5B31B);
-  static const _orange = Color(0xFFF29A1F);
-
+  Widget _tile(String label, dynamic value) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: const Color(0xFF181F29),
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(color: Colors.white12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _text(value),
+          style: const TextStyle(
+            color: AppColors.amberAccent,
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          label,
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        ),
+      ],
+    ),
+  );
+  Widget _section(
+    String title,
+    Color color,
+    Map<String, dynamic> data,
+    List<(String, String)> fields,
+  ) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: const Color(0xFF151D27),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: color.withValues(alpha: 0.4)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            color: color,
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 9,
+          runSpacing: 9,
+          children: [
+            for (final field in fields)
+              SizedBox(width: 140, child: _tile(field.$2, data[field.$1])),
+          ],
+        ),
+      ],
+    ),
+  );
   @override
   Widget build(BuildContext context) {
+    final sports = _data['sports'] is List ? _data['sports'] as List : [];
+    final summary = _map(_data['summary']);
+    final batting = _map(_data['batting']);
+    final bowling = _map(_data['bowling']);
+    final availability = _map(_data['data_availability']);
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
-        width: double.infinity,
-        height: double.infinity,
         decoration: const BoxDecoration(
           gradient: AppColors.authBackgroundGradient,
         ),
         child: SafeArea(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildHeader(),
-              const SizedBox(height: 22),
-              _buildSportChips(),
-              const SizedBox(height: 22),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    GlassBackButton(onTap: () => Navigator.pop(context)),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'My Statistics',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (widget.onNewSport != null)
+                      TextButton(
+                        onPressed: widget.onNewSport,
+                        child: const Text('New Sport'),
+                      ),
+                  ],
+                ),
+              ),
               Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-                  child: _selected == 0
-                      ? _buildCricketStats()
-                      : _buildEmpty(_sports[_selected].label),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ───────────────────────── Header ─────────────────────────
-
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Row(
-        children: [
-          GlassBackButton(onTap: () => Navigator.of(context).pop()),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'My Statistics',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.quicksand(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: widget.onNewSport,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF86D6FF), Color(0xFF3DB2F0)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.add, color: Colors.black87, size: 18),
-                  const SizedBox(width: 4),
-                  Text(
-                    'New Sport',
-                    style: GoogleFonts.quicksand(
-                      color: Colors.black87,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ───────────────────────── Sport chips ─────────────────────────
-
-  Widget _buildSportChips() {
-    return SizedBox(
-      height: 40,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        scrollDirection: Axis.horizontal,
-        itemCount: _sports.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final sport = _sports[index];
-          final selected = _selected == index;
-          return GestureDetector(
-            onTap: () => setState(() => _selected = index),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: selected ? _chipGreen : const Color(0xFF14181F),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: selected ? _chipGreen : const Color(0xFF2A2F3A),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    sport.icon,
-                    size: 20,
-                    color: selected ? Colors.black87 : Colors.white,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    sport.label,
-                    style: GoogleFonts.quicksand(
-                      color: selected ? Colors.black87 : Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  // ───────────────────────── Cricket stats ─────────────────────────
-
-  Widget _buildCricketStats() {
-    return Column(
-      children: [
-        // Summary tiles
-        Row(
-          children: [
-            _summaryTile('34', 'Matches'),
-            const SizedBox(width: 10),
-            _summaryTile('612', 'Runs'),
-            const SizedBox(width: 10),
-            _summaryTile('41', 'Wickets'),
-            const SizedBox(width: 10),
-            _summaryTile('5.8', 'Economy'),
-          ],
-        ),
-        const SizedBox(height: 22),
-
-        // Batting
-        _StatSectionCard(
-          title: 'Batting',
-          titleColor: const Color(0xFFE958B8),
-          highlightValue: '612',
-          highlightLabel: 'Runs',
-          backgroundColor: const Color(0xFF22132A),
-          borderColor: const Color(0xFF5A2A63),
-          tileColor: const Color(0xFF2F1830),
-          tiles: const [
-            _StatTileData('58', '4s', flex: 10),
-            _StatTileData('21', '6s', flex: 10),
-            _StatTileData('47*', 'Highest Score', flex: 12),
-          ],
-          footerLeftValue: '138.4',
-          footerLeftLabel: 'Strike Rate',
-          footerRightValue: '24.5',
-          footerRightLabel: 'Average',
-          highlightColor: _orange,
-        ),
-        const SizedBox(height: 16),
-
-        // Bowling
-        _StatSectionCard(
-          title: 'Bowling',
-          titleColor: const Color(0xFF4FB8F0),
-          highlightValue: '41',
-          highlightLabel: 'Wickets',
-          backgroundColor: const Color(0xFF121F2B),
-          borderColor: const Color(0xFF1F4B5E),
-          tileColor: const Color(0xFF182C3B),
-          tiles: const [
-            _StatTileData('71.2', 'Overs Bowled'),
-            _StatTileData('5.8', 'Economy'),
-            _StatTileData('3/8', 'Best Figures'),
-          ],
-          note: 'Overs shown in Spoto Mini Overs (3 balls each).',
-          highlightColor: _orange,
-        ),
-      ],
-    );
-  }
-
-  Widget _summaryTile(String value, String label) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        decoration: BoxDecoration(
-          color: const Color(0xFF141820),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFF262B36)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              value,
-              style: GoogleFonts.quicksand(
-                color: _amber,
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.quicksand(
-                color: Colors.white70,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmpty(String sport) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 80),
-      child: Center(
-        child: Text(
-          'No $sport statistics yet',
-          style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 14),
-        ),
-      ),
-    );
-  }
-}
-
-// ───────────────────────── Reusable section card ─────────────────────────
-
-class _StatTileData {
-  const _StatTileData(this.value, this.label, {this.flex = 1});
-  final String value;
-  final String label;
-  final int flex;
-}
-
-class _StatSectionCard extends StatelessWidget {
-  const _StatSectionCard({
-    required this.title,
-    required this.titleColor,
-    required this.highlightValue,
-    required this.highlightLabel,
-    required this.highlightColor,
-    required this.backgroundColor,
-    required this.borderColor,
-    required this.tileColor,
-    required this.tiles,
-    this.footerLeftValue,
-    this.footerLeftLabel,
-    this.footerRightValue,
-    this.footerRightLabel,
-    this.note,
-  });
-
-  final String title;
-  final Color titleColor;
-  final String highlightValue;
-  final String highlightLabel;
-  final Color highlightColor;
-  final Color backgroundColor;
-  final Color borderColor;
-  final Color tileColor;
-  final List<_StatTileData> tiles;
-  final String? footerLeftValue;
-  final String? footerLeftLabel;
-  final String? footerRightValue;
-  final String? footerRightLabel;
-  final String? note;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: borderColor),
-        boxShadow: [
-          BoxShadow(
-            color: borderColor.withOpacity(0.25),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Title row
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.quicksand(
-                    color: titleColor,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Text(
-                highlightValue,
-                style: GoogleFonts.quicksand(
-                  color: highlightColor,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                highlightLabel,
-                style: GoogleFonts.quicksand(
-                  color: Colors.white70,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Inner tiles
-          Row(
-            children: [
-              for (int i = 0; i < tiles.length; i++) ...[
-                if (i > 0) const SizedBox(width: 10),
-                Expanded(
-                  flex: tiles[i].flex,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    decoration: BoxDecoration(
-                      color: tileColor,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          tiles[i].value,
-                          style: GoogleFonts.quicksand(
-                            color: Colors.white,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
+                child: RefreshIndicator(
+                  onRefresh: () => _fetch(sport: _selectedSport),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                    children: [
+                      if (sports.isNotEmpty)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final raw in sports)
+                                Builder(
+                                  builder: (context) {
+                                    final sport = _map(raw);
+                                    final code = _text(
+                                      sport['code'] ?? sport['name'],
+                                      '',
+                                    );
+                                    final selected =
+                                        code.toLowerCase() ==
+                                        _selectedSport?.toLowerCase();
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: ChoiceChip(
+                                        label: Text(_text(sport['name'], code)),
+                                        selected: selected,
+                                        selectedColor: AppColors.mintGreen,
+                                        backgroundColor: const Color(
+                                          0xFF1A2230,
+                                        ),
+                                        labelStyle: TextStyle(
+                                          color: selected
+                                              ? Colors.black
+                                              : Colors.white,
+                                        ),
+                                        onSelected: (_) => _fetch(sport: code),
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            tiles[i].label,
-                            maxLines: 1,
-                            style: GoogleFonts.quicksand(
-                              color: Colors.white60,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                            ),
+                      const SizedBox(height: 18),
+                      if (_loading && _data.isEmpty)
+                        const Center(
+                          child: CircularProgressIndicator(
+                            color: AppColors.mintGreen,
                           ),
+                        ),
+                      if (_error != null)
+                        Text(
+                          _error!,
+                          style: const TextStyle(color: Colors.orangeAccent),
+                        ),
+                      if (availability['status'] != null &&
+                          availability['status'] != 'COMPLETE')
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            _text(
+                              availability['message'],
+                              'Recorded statistics may be incomplete.',
+                            ),
+                            style: const TextStyle(color: Colors.orangeAccent),
+                          ),
+                        ),
+                      if (_data.isNotEmpty) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _tile(
+                                'Matches',
+                                summary['matches'] ?? summary['matches_played'],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(child: _tile('Runs', summary['runs'])),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _tile('Wickets', summary['wickets']),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        _section(
+                          'Batting',
+                          const Color(0xFFE958B8),
+                          batting,
+                          const [
+                            ('runs', 'Runs'),
+                            ('fours', 'Fours'),
+                            ('sixes', 'Sixes'),
+                            ('highest_score', 'Highest score'),
+                            ('strike_rate', 'Strike rate'),
+                            ('average', 'Average'),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        _section(
+                          'Bowling',
+                          const Color(0xFF4FB8F0),
+                          bowling,
+                          const [
+                            ('wickets', 'Wickets'),
+                            ('overs', 'Overs'),
+                            ('economy', 'Economy'),
+                            ('best_figures', 'Best figures'),
+                            ('maidens', 'Maidens'),
+                            ('dot_balls', 'Dot balls'),
+                          ],
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ],
           ),
-
-          // Footer (strike rate / average)
-          if (footerLeftValue != null || footerRightValue != null) ...[
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (footerLeftValue != null)
-                  _footerText(footerLeftValue!, footerLeftLabel ?? ''),
-                if (footerRightValue != null)
-                  _footerText(footerRightValue!, footerRightLabel ?? ''),
-              ],
-            ),
-          ],
-
-          // Note
-          if (note != null) ...[
-            const SizedBox(height: 16),
-            Text(
-              note!,
-              style: GoogleFonts.quicksand(
-                color: Colors.white54,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _footerText(String value, String label) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: value,
-            style: GoogleFonts.quicksand(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          TextSpan(
-            text: ' $label',
-            style: GoogleFonts.quicksand(
-              color: Colors.white60,
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

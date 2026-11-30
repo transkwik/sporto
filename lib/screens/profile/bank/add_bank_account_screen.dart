@@ -224,8 +224,9 @@ class _AddBankAccountScreenState extends State<AddBankAccountScreen> {
                         ),
                       ],
                       onChanged: (_) {
-                        if (_ifscError != null)
+                        if (_ifscError != null) {
                           setState(() => _ifscError = null);
+                        }
                       },
                     ),
                     const SizedBox(height: 14),
@@ -237,8 +238,9 @@ class _AddBankAccountScreenState extends State<AddBankAccountScreen> {
                       enabled: !saving,
                       maxLength: 60,
                       onChanged: (_) {
-                        if (_holderError != null)
+                        if (_holderError != null) {
                           setState(() => _holderError = null);
+                        }
                       },
                     ),
                     const SizedBox(height: 14),
@@ -252,8 +254,9 @@ class _AddBankAccountScreenState extends State<AddBankAccountScreen> {
                       maxLength: 18,
                       formatters: [FilteringTextInputFormatter.digitsOnly],
                       onChanged: (_) {
-                        if (_numberError != null)
+                        if (_numberError != null) {
                           setState(() => _numberError = null);
+                        }
                       },
                     ),
                     const SizedBox(height: 28),
