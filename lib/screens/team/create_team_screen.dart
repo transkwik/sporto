@@ -393,7 +393,7 @@ class _CreateTeamScreenState extends State<CreateTeamScreen> {
                     GlassBackButton(onTap: () => Navigator.of(context).pop()),
                     const SizedBox(width: 14),
                     Text(
-                      'Create New Teamm',
+                      'Create New Team',
                       style: GoogleFonts.quicksand(
                         color: Colors.white,
                         fontSize: 18,

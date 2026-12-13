@@ -13,6 +13,9 @@ import '../home/providers/home_provider.dart';
 import '../home/widgets/tournament_card.dart';
 import '../playground/widgets/playground_filter_chip.dart';
 import '../tournament/tournament_detail_screen.dart';
+import '../tournament_volleyball/volleyball_tournament_hub.dart';
+import 'tournament_cricket_overview_screen.dart';
+import 'widgets/tournament_cricket_live_card.dart';
 import 'widgets/tournament_hub_tabs.dart';
 
 /// Tournaments bottom-nav tab: browse tournaments plus live / upcoming /
@@ -67,10 +70,23 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
 
   List<dynamic> _sports(HomeProvider provider) {
     if (provider.sportsList.isEmpty) return [];
-    return [
+    final sports = <dynamic>[
       {'name': 'All', 'id': null},
       ...provider.sportsList,
     ];
+    final hasVolleyball = sports.any((item) {
+      final name = item is Map ? item['name']?.toString() ?? '' : '';
+      return name.toLowerCase() == 'volleyball';
+    });
+    if (!hasVolleyball) {
+      sports.add({'name': 'Volleyball', 'id': 'volleyball-dummy'});
+    }
+    return sports;
+  }
+
+  bool _isVolleyballSport(dynamic category) {
+    if (category is! Map) return false;
+    return (category['name']?.toString() ?? '').toLowerCase() == 'volleyball';
   }
 
   void _onScroll() {
@@ -79,6 +95,12 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
       return;
     }
     final provider = context.read<HomeProvider>();
+    final sports = _sports(provider);
+    if (sports.isNotEmpty &&
+        _selectedFilter < sports.length &&
+        _isVolleyballSport(sports[_selectedFilter])) {
+      return;
+    }
     final sportId = _sportId(provider);
     if (_tabIndex == 0) {
       provider.fetchTournaments(isRefresh: false, sportId: sportId, search: _searchController.text);
@@ -162,6 +184,8 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
         return Icons.sports_tennis_rounded;
       case 'kabaddi':
         return Icons.sports_martial_arts_rounded;
+      case 'volleyball':
+        return Icons.sports_volleyball_rounded;
       default:
         return Icons.sports_rounded;
     }
@@ -225,6 +249,10 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
     return Consumer<HomeProvider>(
       builder: (context, provider, child) {
         final sports = _sports(provider);
+        final volleyballSelected =
+            sports.isNotEmpty &&
+            _selectedFilter < sports.length &&
+            _isVolleyballSport(sports[_selectedFilter]);
         final tournaments = _tournamentItems(provider);
         final live = _liveItems(provider);
         final upcoming = _upcomingItems(provider);
@@ -263,12 +291,41 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
               provider.isFetchingLiveMatches &&
               provider.liveMatchesList.isEmpty;
           loadingMore = provider.isFetchingMoreLiveMatches;
+          final cricketSelected =
+              sports.isNotEmpty &&
+              _selectedFilter < sports.length &&
+              (sports[_selectedFilter]['name']?.toString().toLowerCase() ==
+                  'cricket');
           cards = live
               .map(
-                (item) => Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: _matchCard(item, MatchFeedKind.live),
-                ),
+                (item) {
+                  final sportName =
+                      (item['sport']?['name'] ?? item['sport_name'] ?? '')
+                          .toString()
+                          .toLowerCase();
+                  final useCricketCard =
+                      cricketSelected || sportName == 'cricket';
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: useCricketCard
+                        ? TournamentCricketLiveCard(
+                            matchData: item,
+                            onCardTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      TournamentCricketOverviewScreen(
+                                        matchData: item,
+                                        relatedMatches: live,
+                                      ),
+                                ),
+                              );
+                            },
+                            onOpenLiveMatch: () => _openLive(item),
+                          )
+                        : _matchCard(item, MatchFeedKind.live),
+                  );
+                },
               )
               .toList();
         } else if (_tabIndex == 2) {
@@ -408,13 +465,18 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
                     selected: _selectedFilter == index,
                     onTap: () {
                       setState(() => _selectedFilter = index);
-                      _fetchAll(isRefresh: true);
+                      if (!_isVolleyballSport(category)) {
+                        _fetchAll(isRefresh: true);
+                      }
                     },
                   );
                 },
               ),
             ),
             const SizedBox(height: 14),
+            if (volleyballSelected)
+              const Expanded(child: VolleyballTournamentHub())
+            else ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: TournamentHubTabs(
@@ -481,6 +543,7 @@ class _LiveMatchesScreenState extends State<LiveMatchesScreen> {
                             ),
                     ),
             ),
+            ],
           ],
         );
       },

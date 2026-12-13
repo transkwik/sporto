@@ -15,6 +15,13 @@ import '../profile/notifications/notifications_screen.dart';
 import '../profile/wallet/wallet_transactions_screen.dart';
 import 'widgets/match_feed_card.dart';
 import 'widgets/match_feed_tabs.dart';
+import '../tournament_volleyball/dummy_volleyball_data.dart';
+import '../tournament_volleyball/upcoming_match_volleyball/volleyball_upcoming_card.dart';
+import '../tournament_volleyball/upcoming_match_volleyball/volleyball_upcoming_match_detail_screen.dart';
+import '../tournament_volleyball/volleyball_live_match_flow/volleyball_completed_match_card.dart';
+import '../tournament_volleyball/volleyball_live_match_flow/volleyball_completed_match_detail_screen.dart';
+import '../tournament_volleyball/volleyball_live_match_flow/volleyball_live_match_flow_card.dart';
+import '../tournament_volleyball/volleyball_live_match_flow/volleyball_live_match_flow_screen.dart';
 
 class MatchesScreen extends StatefulWidget {
   const MatchesScreen({super.key});
@@ -45,7 +52,13 @@ class _MatchesScreenState extends State<MatchesScreen> {
     _searchController.addListener(() {
       _searchDebounce?.cancel();
       _searchDebounce = Timer(const Duration(milliseconds: 350), () {
-        if (mounted) _refreshMatches(context.read<HomeProvider>());
+        if (!mounted) return;
+        final provider = context.read<HomeProvider>();
+        if (_isVolleyballSelected(provider)) {
+          setState(() {});
+        } else {
+          _refreshMatches(provider);
+        }
       });
     });
 
@@ -66,11 +79,102 @@ class _MatchesScreenState extends State<MatchesScreen> {
     super.dispose();
   }
 
+  static const List<({String dateHeader, String winner, VolleyballMatchItem match})>
+      _volleyballCompletedMatches = [
+    (
+      dateHeader: '8 Aug · Today',
+      winner: 'Hyderabad Hawks',
+      match: VolleyballMatchItem(
+        id: 'vb-comp-1',
+        matchCode: 'SV-10200',
+        tournamentTitle: 'Telangana Volleyball League',
+        roundLabel: 'Final',
+        teamA: 'Hyderabad Hawks',
+        teamB: 'Warangal Wolves',
+        venue: 'Ground A',
+        timeLabel: '10:30 AM',
+        setsWonA: 3,
+        setsWonB: 1,
+        refereeName: 'Ramesh Goud',
+        setScores: ['25-14', '18-25', '25-18', '25-13'],
+        completedSetsCount: 4,
+      ),
+    ),
+    (
+      dateHeader: '7 Aug · Yesterday',
+      winner: 'Hyd Highlanders',
+      match: VolleyballMatchItem(
+        id: 'vb-comp-2',
+        matchCode: 'SV-10198',
+        tournamentTitle: 'Telangana Volleyball League',
+        roundLabel: 'Final',
+        teamA: 'Hyd Highlanders (HH)',
+        teamB: 'Delhi Warriors (DW)',
+        venue: 'Ground A',
+        timeLabel: '10:30 AM',
+        setsWonA: 3,
+        setsWonB: 1,
+        refereeName: 'Suresh Reddy',
+        setScores: ['25-19', '22-25', '25-20', '25-17'],
+        completedSetsCount: 4,
+      ),
+    ),
+  ];
+
+  static const List<VolleyballMatchItem> _volleyballLiveMatches = [
+    VolleyballMatchItem(
+      id: 'vb-flow-1',
+      matchCode: 'SV-10200',
+      tournamentTitle: 'Telangana Volleyball League',
+      roundLabel: 'Final',
+      teamA: 'Hyderabad Hawks',
+      teamB: 'Warangal Wolves',
+      venue: 'Hyderabad',
+      scoreA: '18',
+      scoreB: '21',
+      setLabel: 'Set 2',
+      timeLabel: '18:42',
+      setsWonA: 1,
+      setsWonB: 0,
+      currentSetScoreA: 1,
+      currentSetScoreB: 1,
+      targetSetPoints: 25,
+      servingTeamB: true,
+      refereeName: 'Ramesh Goud',
+      setScores: ['25-21', '25-19', '1-0', '0-0', '0-0', '0-0'],
+      completedSetsCount: 2,
+      statusNote: 'Hyd Hawks score 1',
+    ),
+    ...dummyVolleyballLiveMatches,
+  ];
+
+  List<dynamic> _sportsList(HomeProvider provider) {
+    final list = <dynamic>[...provider.sportsList];
+    final hasVolleyball = list.any((item) {
+      final name = item is Map ? item['name']?.toString() ?? '' : '';
+      return name.toLowerCase() == 'volleyball';
+    });
+    if (!hasVolleyball) {
+      list.add({'name': 'Volleyball', 'id': 'volleyball-dummy'});
+    }
+    return list;
+  }
+
+  bool _isVolleyballSelected(HomeProvider provider) {
+    final sports = _sportsList(provider);
+    if (_selectedCategory <= 0 || _selectedCategory > sports.length) {
+      return false;
+    }
+    final category = sports[_selectedCategory - 1];
+    if (category is! Map) return false;
+    return (category['name']?.toString() ?? '').toLowerCase() == 'volleyball';
+  }
+
   dynamic _currentSportId(HomeProvider provider) {
-    return _selectedCategory == 0 ||
-            _selectedCategory > provider.sportsList.length
+    final sports = _sportsList(provider);
+    return _selectedCategory == 0 || _selectedCategory > sports.length
         ? ''
-        : provider.sportsList[_selectedCategory - 1]['id'];
+        : sports[_selectedCategory - 1]['id'];
   }
 
   void _onListScroll() {
@@ -195,13 +299,149 @@ class _MatchesScreenState extends State<MatchesScreen> {
 
   void _selectSport(int index, dynamic sportId, HomeProvider homeProvider) {
     setState(() => _selectedCategory = index);
-    _refreshMatches(homeProvider);
+    if (!_isVolleyballSelected(homeProvider)) {
+      _refreshMatches(homeProvider);
+    }
+  }
+
+  List<VolleyballMatchItem> _filterVolleyball(
+    List<VolleyballMatchItem> source,
+  ) {
+    final q = _searchController.text.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    return source.where((m) {
+      return m.tournamentTitle.toLowerCase().contains(q) ||
+          m.teamA.toLowerCase().contains(q) ||
+          m.teamB.toLowerCase().contains(q) ||
+          m.venue.toLowerCase().contains(q) ||
+          m.roundLabel.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  Widget _buildVolleyballTabContent() {
+    if (_tabIndex == 1) {
+      final upcoming = _filterVolleyball(dummyVolleyballUpcomingMatches);
+      if (upcoming.isEmpty) {
+        return const Center(
+          child: Text(
+            'No upcoming volleyball matches.',
+            style: TextStyle(color: Colors.white54, fontSize: 14),
+          ),
+        );
+      }
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        itemCount: upcoming.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 16),
+        itemBuilder: (context, index) {
+          final match = upcoming[index];
+          void openUpcoming() {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) =>
+                    VolleyballUpcomingMatchDetailScreen(item: match),
+              ),
+            );
+          }
+
+          return VolleyballUpcomingCard(
+            item: match,
+            onViewDetails: openUpcoming,
+            onStartMatch: openUpcoming,
+          );
+        },
+      );
+    }
+
+    if (_tabIndex == 2) {
+      final q = _searchController.text.trim().toLowerCase();
+      final completed = q.isEmpty
+          ? _volleyballCompletedMatches
+          : _volleyballCompletedMatches.where((entry) {
+              final m = entry.match;
+              return m.tournamentTitle.toLowerCase().contains(q) ||
+                  m.teamA.toLowerCase().contains(q) ||
+                  m.teamB.toLowerCase().contains(q) ||
+                  m.venue.toLowerCase().contains(q) ||
+                  m.roundLabel.toLowerCase().contains(q);
+            }).toList();
+
+      if (completed.isEmpty) {
+        return const Center(
+          child: Text(
+            'No completed volleyball matches.',
+            style: TextStyle(color: Colors.white54, fontSize: 14),
+          ),
+        );
+      }
+
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        itemCount: completed.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 18),
+        itemBuilder: (context, index) {
+          final entry = completed[index];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                entry.dateHeader,
+                style: const TextStyle(
+                  color: Colors.white60,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
+              VolleyballCompletedMatchCard(
+                item: entry.match,
+                winnerLabel: entry.winner,
+                onViewDetails: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        VolleyballCompletedMatchDetailScreen(item: entry.match),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    }
+
+    final liveItems = _filterVolleyball(_volleyballLiveMatches);
+    if (liveItems.isEmpty) {
+      return const Center(
+        child: Text(
+          'No live volleyball matches at the moment.',
+          style: TextStyle(color: Colors.white54, fontSize: 14),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      itemCount: liveItems.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 16),
+      itemBuilder: (context, index) {
+        final match = liveItems[index];
+        return VolleyballLiveMatchFlowCard(
+          item: match,
+          onOpenLiveMatch: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => VolleyballLiveMatchFlowScreen(item: match),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final homeProvider = context.watch<HomeProvider>();
-    final sports = homeProvider.sportsList;
+    final sports = _sportsList(homeProvider);
+    final isVolleyball = _isVolleyballSelected(homeProvider);
 
     final liveMatches = homeProvider.liveMatchesList;
     final isLoadingLive = homeProvider.isFetchingLiveMatches;
@@ -297,8 +537,12 @@ class _MatchesScreenState extends State<MatchesScreen> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
           child: MatchFeedTabs(
             index: _tabIndex,
-            liveCount: homeProvider.liveMatchesTotal,
-            upcomingCount: homeProvider.upcomingMatchesTotal,
+            liveCount: isVolleyball
+                ? _volleyballLiveMatches.length
+                : homeProvider.liveMatchesTotal,
+            upcomingCount: isVolleyball
+                ? dummyVolleyballUpcomingMatches.length
+                : homeProvider.upcomingMatchesTotal,
             onChanged: (index) {
               setState(() => _tabIndex = index);
               if (_listScrollController.hasClients) {
@@ -308,7 +552,9 @@ class _MatchesScreenState extends State<MatchesScreen> {
           ),
         ),
         Expanded(
-          child: isLoading
+          child: isVolleyball
+              ? _buildVolleyballTabContent()
+              : isLoading
               ? const Center(
                   child: CircularProgressIndicator(color: AppColors.mintGreen),
                 )
