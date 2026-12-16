@@ -1,10 +1,12 @@
+import '../../playground/marketplace.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:sporto/core/globalefunction/global_functions.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/glass_back_button.dart';
-import '../../../core/apiServices/user_api.dart';
+import 'package:provider/provider.dart';
+import '../../home/providers/home_provider.dart';
 import 'team_tournament_matches_screen.dart';
 import '../../team/widgets/add_player_sheet.dart';
 
@@ -20,10 +22,10 @@ class _AddPlayerSheetProxy extends StatefulWidget {
 
 class _AddPlayerSheetProxyState extends State<_AddPlayerSheetProxy> {
   void _sendInvitation(String name, String phone) async {
-    final res = await UserApis().inviteTeamPlayer(widget.teamId, {
-      'player_name': name,
-      'mobile_number': phone,
-    });
+    final res = await context.read<HomeProvider>().inviteTeamPlayer(
+      widget.teamId,
+      {'player_name': name, 'mobile_number': phone},
+    );
 
     if (!mounted) return;
 
@@ -64,14 +66,20 @@ class _TeamHistoryScreenState extends State<TeamHistoryScreen> {
   void initState() {
     super.initState();
     _currentTeam = widget.team;
-    _fetchTeamDetails();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchTeamDetails();
+    });
   }
 
   Future<void> _fetchTeamDetails() async {
     try {
-      final response = await UserApis().getMyTeamDetails(
-        int.parse(widget.team['id']?.toString() ?? '0'),
-      );
+      final id = positiveId(widget.team['id']);
+      if (id == null) {
+        setState(() => _isLoading = false);
+        return;
+      }
+      final response = await context.read<HomeProvider>().getTeamDetails(id);
+      if (!mounted) return;
       if (response != null && response['success'] == true) {
         final data = response['data'] as Map<String, dynamic>;
 
@@ -121,18 +129,25 @@ class _TeamHistoryScreenState extends State<TeamHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final prizeEarned = _currentTeam['prizeEarned'] ?? 0;
-    final prize = NumberFormat.currency(
-      locale: 'en_IN',
-      symbol: '₹',
-      decimalDigits: 0,
-    ).format(prizeEarned);
+    final prizeEarned = num.tryParse(
+      '${_currentTeam['prizeEarned'] ?? _currentTeam['prize_earned']}',
+    );
+    final prize = prizeEarned == null || !prizeEarned.isFinite
+        ? '—'
+        : NumberFormat.currency(
+            locale: 'en_IN',
+            symbol: '₹',
+            decimalDigits: 0,
+          ).format(prizeEarned);
 
-    final titles = _currentTeam['stats']?['titles'] ?? 0;
-    final wins = _currentTeam['stats']?['wins'] ?? 0;
-    final tournamentsPlayed = _currentTeam['stats']?['tournaments_played'] ?? 0;
-    final matchesCount = _currentTeam['matchesCount'] ?? 0;
-    final history = _currentTeam['history'] as List<dynamic>? ?? [];
+    final titles = fields(_currentTeam['stats'])['titles'] ?? '—';
+    final wins = fields(_currentTeam['stats'])['wins'] ?? '—';
+    final tournamentsPlayed =
+        fields(_currentTeam['stats'])['tournaments_played'] ?? '—';
+    final matchesCount = _currentTeam['matchesCount'] ?? '—';
+    final history = _currentTeam['history'] is List
+        ? (_currentTeam['history'] as List).whereType<RowData>().toList()
+        : <RowData>[];
 
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
@@ -214,33 +229,39 @@ class _TeamHistoryScreenState extends State<TeamHistoryScreen> {
                             const SizedBox(height: 12),
                             _PrizeBar(amount: prize),
                             const SizedBox(height: 22),
-                                  Text(
-                                    'Team Members',
-                                    style: GoogleFonts.quicksand(
-                                      color: Colors.white54,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  if ((_currentTeam['roster'] as List<dynamic>?)?.isEmpty ?? true)
-                                    Text(
-                                      'No players found.',
-                                      style: GoogleFonts.quicksand(
-                                        color: Colors.white38,
-                                        fontSize: 13.5,
-                                      ),
-                                    )
-                                  else
-                                    for (final player in _currentTeam['roster'] as List<dynamic>) ...[
-                                      _PlayerTile(player: player as Map<String, dynamic>),
-                                      const SizedBox(height: 8),
-                                    ],
-                                  const SizedBox(height: 22),
-                                  Row(
-                                    children: [
-                                      Text(
-                                        'Tournament History',
+                            Text(
+                              'Team Members',
+                              style: GoogleFonts.quicksand(
+                                color: Colors.white54,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if ((_currentTeam['roster'] as List<dynamic>?)
+                                    ?.isEmpty ??
+                                true)
+                              Text(
+                                'No players found.',
+                                style: GoogleFonts.quicksand(
+                                  color: Colors.white38,
+                                  fontSize: 13.5,
+                                ),
+                              )
+                            else
+                              for (final player
+                                  in _currentTeam['roster']
+                                      as List<dynamic>) ...[
+                                _PlayerTile(
+                                  player: player as Map<String, dynamic>,
+                                ),
+                                const SizedBox(height: 8),
+                              ],
+                            const SizedBox(height: 22),
+                            Row(
+                              children: [
+                                Text(
+                                  'Tournament History',
                                   style: GoogleFonts.quicksand(
                                     color: Colors.white54,
                                     fontSize: 14,
@@ -308,8 +329,8 @@ class _TeamHeroCard extends StatelessWidget {
         ? teamName.substring(0, 1).toUpperCase()
         : 'T';
     final city = team['city']?.toString() ?? '';
-    final playersCount = team['players']?['current'] ?? 0;
-    final maxPlayers = team['players']?['maximum'];
+    final playersCount = activeRosterCount(team) ?? '—';
+    final maxPlayers = positiveId(fields(team['players'])['maximum']);
     final captainName =
         team['captain']?['profile']?['full_name']?.toString() ?? 'No Captain';
 
@@ -674,12 +695,18 @@ class _PlayerTile extends StatelessWidget {
   Widget build(BuildContext context) {
     // The player object has 'user' which contains 'profile' or it might have a direct 'player_name' / 'name'
     final userProfile = player['user']?['profile'];
-    final name = userProfile?['full_name']?.toString() ?? player['name']?.toString() ?? player['player_name']?.toString() ?? 'Unknown Player';
-    
+    final name =
+        userProfile?['full_name']?.toString() ??
+        player['name']?.toString() ??
+        player['player_name']?.toString() ??
+        'Unknown Player';
+
     // Check if the player is a captain
     final isCaptain = player['is_captain'] == 1 || player['role'] == 1;
-    final avatarInitials = name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'P';
-    
+    final avatarInitials = name.isNotEmpty
+        ? name.substring(0, 1).toUpperCase()
+        : 'P';
+
     // Avatar image
     final profilePictureUrl = userProfile?['profile_picture_url']?.toString();
 
@@ -699,7 +726,10 @@ class _PlayerTile extends StatelessWidget {
               shape: BoxShape.circle,
               color: const Color(0xFF2A2420),
               image: profilePictureUrl != null && profilePictureUrl.isNotEmpty
-                  ? DecorationImage(image: NetworkImage(profilePictureUrl), fit: BoxFit.cover)
+                  ? DecorationImage(
+                      image: NetworkImage(profilePictureUrl),
+                      fit: BoxFit.cover,
+                    )
                   : null,
             ),
             alignment: Alignment.center,

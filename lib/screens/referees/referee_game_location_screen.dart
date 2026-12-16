@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:http/http.dart' as http;
+
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
@@ -13,13 +13,11 @@ import '../../models/referee_info.dart';
 import '../auth/providers/location_provider.dart';
 import 'referee_choose_mode_screen.dart';
 
-const String _kGoogleMapsApiKey = 'AIzaSyBl0Pm1-cZM3-IdYhEkmEQ2A4XxSJpIRdQ';
-
 enum _LocationStep { empty, current }
 
 /// City name for [pos]: native geocoder `locality` first, then the Google
 /// Geocoding API `locality` component. Returns '' if nothing is found.
-Future<String> _resolveCity(LatLng pos) async {
+Future<String> _resolveCity(LocationProvider maps, LatLng pos) async {
   try {
     final placemarks = await Geocoding().placemarkFromCoordinates(
       pos.latitude,
@@ -33,16 +31,13 @@ Future<String> _resolveCity(LatLng pos) async {
       if (city != null && city.trim().isNotEmpty) return city.trim();
     }
   } catch (e) {
-    debugPrint('City (native) error: $e');
+    // Location details must stay private.
   }
 
   try {
-    final uri = Uri.parse(
-      'https://maps.googleapis.com/maps/api/geocode/json?latlng=${pos.latitude},${pos.longitude}&key=$_kGoogleMapsApiKey',
-    );
-    final res = await http.get(uri);
-    if (res.statusCode == 200) {
-      final results = jsonDecode(res.body)['results'] as List<dynamic>?;
+    final lookup = await maps.coordinates(pos.latitude, pos.longitude);
+    if (lookup != null) {
+      final results = lookup['results'] as List<dynamic>?;
       for (final r in results ?? const []) {
         final comps = (r is Map ? r['address_components'] : null) as List?;
         for (final c in comps ?? const []) {
@@ -55,7 +50,7 @@ Future<String> _resolveCity(LatLng pos) async {
       }
     }
   } catch (e) {
-    debugPrint('City (Google) error: $e');
+    // Location details must stay private.
   }
   return '';
 }
@@ -89,9 +84,11 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
   /// `city` for the booking API (resolved from the selected coordinates).
   String _city = '';
 
+  late final LocationProvider _maps;
   @override
   void initState() {
     super.initState();
+    _maps = context.read<LocationProvider>();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final locProvider = context.read<LocationProvider>();
       if (locProvider.latitude != 0.0 && locProvider.longitude != 0.0) {
@@ -130,9 +127,7 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
       if (!serviceEnabled) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Please enable location services.'),
-            ),
+            const SnackBar(content: Text('Please enable location services.')),
           );
         }
         setState(() => _isFetchingGps = false);
@@ -147,9 +142,7 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
           permission == LocationPermission.deniedForever) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Location permission is required.'),
-            ),
+            const SnackBar(content: Text('Location permission is required.')),
           );
         }
         setState(() => _isFetchingGps = false);
@@ -180,7 +173,7 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
         _updateCity(latLng);
       }
     } catch (e) {
-      debugPrint('Error getting current location: $e');
+      // Location details must stay private.
       if (mounted) {
         // Open map picker as fallback if GPS fails
         await _openMapPicker();
@@ -222,17 +215,14 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
         }
       }
     } catch (e) {
-      debugPrint('Native reverse geocode error: $e');
+      // Location details must stay private.
     }
 
     // 2. Fallback to Google Geocoding HTTP API with provided key
     try {
-      final uri = Uri.parse(
-        'https://maps.googleapis.com/maps/api/geocode/json?latlng=${pos.latitude},${pos.longitude}&key=$_kGoogleMapsApiKey',
-      );
-      final res = await http.get(uri);
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
+      final lookup = await _maps.coordinates(pos.latitude, pos.longitude);
+      if (lookup != null) {
+        final data = lookup;
         final results = data['results'] as List<dynamic>?;
         if (results != null && results.isNotEmpty) {
           final formatted =
@@ -251,7 +241,7 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
         }
       }
     } catch (e) {
-      debugPrint('Google Geocode API error: $e');
+      // Location details must stay private.
     }
 
     return (
@@ -291,7 +281,7 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
   /// Resolves the city for [pos] in the background (ignored if the user has
   /// picked another location meanwhile).
   Future<void> _updateCity(LatLng pos) async {
-    final city = await _resolveCity(pos);
+    final city = await _resolveCity(context.read<LocationProvider>(), pos);
     if (!mounted || pos != _selectedLatLng) return;
     setState(() => _city = city);
   }
@@ -315,7 +305,12 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
     setState(() => _isContinuing = true);
 
     var city = _city;
-    if (city.isEmpty) city = await _resolveCity(_selectedLatLng);
+    if (city.isEmpty) {
+      city = await _resolveCity(
+        context.read<LocationProvider>(),
+        _selectedLatLng,
+      );
+    }
     if (city.isEmpty) city = _cityFromAddress;
     if (!mounted) return;
     setState(() {
@@ -332,9 +327,7 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
       latitude: _selectedLatLng.latitude,
       longitude: _selectedLatLng.longitude,
     );
-    debugPrint(
-      'Referee location → venue_name: ${draft.venueName}, city: ${draft.city}',
-    );
+    // Location details must stay private.
 
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => RefereeChooseModeScreen(draft: draft)),
@@ -698,7 +691,7 @@ class _RefereeGameLocationScreenState extends State<RefereeGameLocationScreen> {
                       ),
                     ],
                   ),
-                )
+                ),
             ],
           ),
         ),
@@ -765,9 +758,11 @@ class _RefereeGoogleMapPickerScreenState
   String _subtitle = '';
   List<_PlaceSuggestion> _suggestions = [];
 
+  late final LocationProvider _maps;
   @override
   void initState() {
     super.initState();
+    _maps = context.read<LocationProvider>();
     _currentPin = widget.initialPosition;
     if (widget.initialQuery.isNotEmpty) {
       _searchCtrl.text = widget.initialQuery;
@@ -828,12 +823,9 @@ class _RefereeGoogleMapPickerScreenState
 
     // 2. Fallback: Google Geocoding API
     try {
-      final uri = Uri.parse(
-        'https://maps.googleapis.com/maps/api/geocode/json?latlng=${pos.latitude},${pos.longitude}&key=$_kGoogleMapsApiKey',
-      );
-      final res = await http.get(uri);
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
+      final lookup = await _maps.coordinates(pos.latitude, pos.longitude);
+      if (lookup != null) {
+        final data = lookup;
         final results = data['results'] as List<dynamic>?;
         if (results != null && results.isNotEmpty) {
           final formatted =
@@ -885,12 +877,9 @@ class _RefereeGoogleMapPickerScreenState
 
     try {
       // 1. Try Google Places Autocomplete API
-      final autoUri = Uri.parse(
-        'https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${Uri.encodeComponent(query)}&key=$_kGoogleMapsApiKey',
-      );
-      final autoRes = await http.get(autoUri);
-      if (autoRes.statusCode == 200) {
-        final data = jsonDecode(autoRes.body);
+      final lookup = await _maps.predictions(query);
+      if (lookup != null) {
+        final data = lookup;
         final preds = data['predictions'] as List<dynamic>?;
         if (preds != null && preds.isNotEmpty) {
           for (final p in preds.take(5)) {
@@ -914,12 +903,9 @@ class _RefereeGoogleMapPickerScreenState
 
       // 2. If Places Autocomplete returned none, try Google Geocode search
       if (results.isEmpty) {
-        final geoUri = Uri.parse(
-          'https://maps.googleapis.com/maps/api/geocode/json?address=${Uri.encodeComponent(query)}&key=$_kGoogleMapsApiKey',
-        );
-        final geoRes = await http.get(geoUri);
-        if (geoRes.statusCode == 200) {
-          final data = jsonDecode(geoRes.body);
+        final lookup = await _maps.addressLookup(query);
+        if (lookup != null) {
+          final data = lookup;
           final geoList = data['results'] as List<dynamic>?;
           if (geoList != null && geoList.isNotEmpty) {
             for (final g in geoList.take(5)) {
@@ -968,7 +954,7 @@ class _RefereeGoogleMapPickerScreenState
         }
       }
     } catch (e) {
-      debugPrint('Search error: $e');
+      // Location details must stay private.
     }
 
     if (mounted) {
@@ -991,12 +977,9 @@ class _RefereeGoogleMapPickerScreenState
     LatLng? target = s.latLng;
     if (target == null && s.placeId != null) {
       try {
-        final uri = Uri.parse(
-          'https://maps.googleapis.com/maps/api/place/details/json?place_id=${s.placeId}&fields=geometry&key=$_kGoogleMapsApiKey',
-        );
-        final res = await http.get(uri);
-        if (res.statusCode == 200) {
-          final data = jsonDecode(res.body);
+        final lookup = await _maps.placeGeometry(s.placeId!);
+        if (lookup != null) {
+          final data = lookup;
           final loc = data['result']?['geometry']?['location'];
           final lat = double.tryParse(loc?['lat']?.toString() ?? '');
           final lng = double.tryParse(loc?['lng']?.toString() ?? '');
@@ -1082,7 +1065,7 @@ class _RefereeGoogleMapPickerScreenState
       // Camera idle will resolve the address for the new centre.
       _mapController?.animateCamera(CameraUpdate.newLatLngZoom(target, 16));
     } catch (e) {
-      debugPrint('Error moving to GPS: $e');
+      // Location details must stay private.
     }
   }
 

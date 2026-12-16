@@ -1,5 +1,6 @@
+import '../home/providers/home_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/material.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import 'add_players_screen.dart';
@@ -28,7 +29,9 @@ class _TeamRosterScreenState extends State<TeamRosterScreen> {
   void initState() {
     super.initState();
     _team = Map<String, dynamic>.from(widget.team);
-    _fetchTeamDetails();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchTeamDetails();
+    });
   }
 
   Future<void> _fetchTeamDetails() async {
@@ -36,7 +39,7 @@ class _TeamRosterScreenState extends State<TeamRosterScreen> {
     if (teamId == null) return;
 
     try {
-      final response = await UserApis().getTeamDetails(teamId);
+      final response = await context.read<HomeProvider>().teamRoster(teamId);
       if (response != null && response['success'] == true) {
         if (mounted) {
           setState(() {
@@ -52,7 +55,9 @@ class _TeamRosterScreenState extends State<TeamRosterScreen> {
                           p is Map &&
                           p['status'] == 1 &&
                           p['removed_at'] == null &&
-                          !(p['joined_at'] == null && p['accepted_at'] == null && p['rejected_at'] == null),
+                          !(p['joined_at'] == null &&
+                              p['accepted_at'] == null &&
+                              p['rejected_at'] == null),
                     )
                     .toList();
                 newTeamData['total_players'] = activePlayers.length;

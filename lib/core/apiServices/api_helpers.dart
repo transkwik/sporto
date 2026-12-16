@@ -1,6 +1,7 @@
 import 'dart:convert';
-import 'dart:developer';
+
 import 'dart:io';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:http/http.dart' as http;
@@ -10,6 +11,28 @@ import 'package:sporto/routes/app_routes.dart';
 final storage = GetStorage();
 
 class ApiHelper {
+  // Separate, fixed host. Never attach the Sporto authorization header.
+  Future<Map<String, dynamic>> mapLookup(
+    MapLookup lookup,
+    Map<String, String> query,
+  ) async {
+    try {
+      final response = await http
+          .get(lookup.uri(query))
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        if (data is Map<String, dynamic> &&
+            (data['status'] == 'OK' || data['status'] == 'ZERO_RESULTS')) {
+          return {'success': true, 'data': data};
+        }
+      }
+    } catch (_) {
+      return {'error': 'Location lookup failed.'};
+    }
+    return {'success': false, 'message': 'Location unavailable.'};
+  }
+
   static bool _isSessionExpired = false;
 
   /// ================= SESSION EXPIRED =================
@@ -19,7 +42,6 @@ class ApiHelper {
     _isSessionExpired = true;
 
     await storage.remove('authToken');
-    log("Session Expired - User Logged Out");
 
     // Force navigation to Login screen
     Get.offAllNamed(AppRoutes.login);
@@ -44,8 +66,6 @@ class ApiHelper {
   Future<dynamic> getTypePost(String uri, Map<String, String> params) async {
     var authCode = storage.read('authToken');
 
-    log("AUTH TOKEN -> $authCode");
-
     var url = Uri.parse(apiBaseUrl + uri);
 
     var request = http.MultipartRequest('POST', url);
@@ -57,16 +77,10 @@ class ApiHelper {
       'Content-Type': 'multipart/form-data',
     });
 
-    log('URL -> ${apiBaseUrl + uri}');
-    log('PARAMS -> $params');
-
     try {
       http.StreamedResponse response = await request.send();
 
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -86,17 +100,209 @@ class ApiHelper {
     }
   }
 
+  // Keep the JSON structure useful without exposing credentials, contact
+  // details, search terms, profile data or precise locations in the console.
+  static Object? _marketplaceJson(
+    Object? value, [
+    String key = '',
+    String parent = '',
+  ]) {
+    if (value == null) return null;
+    if (value is Map) {
+      return {
+        for (final entry in value.entries)
+          entry.key.toString(): _marketplaceJson(
+            entry.value,
+            entry.key.toString(),
+            key == 'data' && value.containsKey('player_roles') ? 'sport' : key,
+          ),
+      };
+    }
+    if (value is List) {
+      return value.map((item) => _marketplaceJson(item, key, parent)).toList();
+    }
+    if (value is bool) return value;
+    if (value is num &&
+        const {
+          'id',
+          'user_id',
+          'team_id',
+          'sport_id',
+          'sport_player_role_id',
+          'captain_user_id',
+          'page',
+          'current_page',
+          'last_page',
+          'per_page',
+          'total',
+          'from',
+          'to',
+          'current_count',
+          'radius_km',
+          'distance_km',
+          'total_players',
+          'count',
+          'status_code',
+        }.contains(key)) {
+      return value;
+    }
+    if (value is String) {
+      if (const {
+            'role',
+            'sport_name',
+            'status',
+            'created_at',
+            'updated_at',
+            'team_name',
+          }.contains(key) ||
+          (key == 'code' &&
+              const {'player_role', 'player_roles'}.contains(parent)) ||
+          (key == 'name' &&
+              const {
+                'sport',
+                'player_role',
+                'player_roles',
+              }.contains(parent))) {
+        return value;
+      }
+      if (key == 'message' ||
+          (parent == 'errors' &&
+              const {
+                'sport_id',
+                'is_available',
+                'sport_player_role_id',
+                'radius_km',
+                'page',
+                'per_page',
+              }.contains(key))) {
+        return value.replaceAll(
+          RegExp(
+            r'\S+@\S+|\d{4,}|Bearer\s+\S+|https?://\S+',
+            caseSensitive: false,
+          ),
+          '[redacted]',
+        );
+      }
+    }
+    return '[redacted]';
+  }
+
+  /// Never log request bodies or responses for owner/payment/OTP endpoints.
+  Future<Map<String, dynamic>> userRequest(
+    String path, {
+    Object? body,
+    bool put = false,
+    bool trace = false,
+  }) async {
+    final token = storage.read('authToken');
+    final headers = {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (token is String && token.trim().isNotEmpty)
+        'Authorization': 'Bearer $token',
+    };
+    final url = Uri.parse(apiBaseUrl + path);
+    final method = body == null
+        ? 'GET'
+        : put
+        ? 'PUT'
+        : 'POST';
+    // Print only sanitized copies. Never include auth headers or raw URLs.
+    void report(String event) {
+      if (kDebugMode && trace) {
+        debugPrint('[Marketplace] $method ${url.path} $event');
+      }
+    }
+
+    void payload(String label, Object? value) {
+      if (!kDebugMode || !trace) return;
+      final json = jsonEncode(_marketplaceJson(value));
+      // Split large response pages so Android logcat keeps every field.
+      for (var start = 0; start < json.length; start += 750) {
+        final end = (start + 750).clamp(0, json.length);
+        report('$label -> ${json.substring(start, end)}');
+      }
+    }
+
+    String flag(Object? value) => value is bool ? '$value' : 'unknown';
+    final toggle = path == PLAYER_AVAILABILITY && put;
+    final setting = toggle && body is Map ? body : null;
+    report(
+      toggle
+          ? 'request sport_id=${setting?["sport_id"]} is_available=${flag(setting?["is_available"])}'
+          : 'request',
+    );
+    if (url.hasQuery && trace && kDebugMode) {
+      payload('QUERY', {
+        for (final param in url.queryParameters.entries)
+          param.key: int.tryParse(param.value) ?? param.value,
+      });
+    }
+    if (body != null) payload('BODY', body);
+    try {
+      final send = put ? http.put : http.post;
+      final response =
+          await (body == null
+                  ? http.get(url, headers: headers)
+                  : send(url, headers: headers, body: jsonEncode(body)))
+              .timeout(const Duration(seconds: 20));
+      final status = response.statusCode;
+      await _handleResponseStatus(status);
+      final data = switch (response.body.trim()) {
+        '' => null,
+        final value => _tryDecode(value),
+      };
+      final success =
+          status >= 200 &&
+          status < 300 &&
+          data is Map &&
+          data['success'] == true;
+      final row = toggle && data is Map ? data['data'] : null;
+      final confirmed =
+          row is Map &&
+              row['sport_id']?.toString() == setting?['sport_id']?.toString()
+          ? ' is_available=${flag(row["is_available"])}'
+          : '';
+      final target = toggle ? ' sport_id=${setting?["sport_id"]}' : '';
+      report('HTTP $status success=$success$target$confirmed');
+      if (data == null && response.body.trim().isNotEmpty) {
+        report('RESPONSE -> [unparseable response]');
+      } else {
+        payload('RESPONSE', data);
+      }
+      return {
+        if (data is Map<String, dynamic>) ...data,
+        'httpStatus': status,
+        'success': success,
+      };
+    } catch (e) {
+      report('failed ${e.runtimeType}');
+      return {
+        'success': false,
+        'message':
+            'Could not reach the server. Refresh to check the latest status.',
+      };
+    }
+  }
+
+  Object? _tryDecode(String value) {
+    try {
+      return jsonDecode(value);
+    } on FormatException {
+      return null;
+    }
+  }
+
   /// ================= POST JSON API =================
   Future<dynamic> getTypePostJson(
     String uri,
-    Map<String, dynamic> params,
-  ) async {
+    Map<String, dynamic> params, {
+    bool withStatus = false,
+  }) async {
+    if (withStatus) return userRequest(uri, body: params, trace: true);
     var authCode = storage.read('authToken');
 
-    log("AUTH TOKEN -> $authCode");
-
     var url = apiBaseUrl + uri;
-    log('URL -> $url');
 
     var request = http.Request('POST', Uri.parse(url));
 
@@ -112,14 +318,9 @@ class ApiHelper {
     request.headers.addAll(headers);
     request.body = json.encode(params);
 
-    log('BODY -> ${request.body}');
-
     try {
       http.StreamedResponse response = await request.send();
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -141,14 +342,13 @@ class ApiHelper {
 
   Future<dynamic> getTypePostListJson(
     String uri,
-    List<dynamic> params,
-  ) async {
+    List<dynamic> params, {
+    bool withStatus = false,
+  }) async {
+    if (withStatus) return userRequest(uri, body: params, trace: true);
     var authCode = storage.read('authToken');
 
-    log("AUTH TOKEN -> $authCode");
-
     var url = apiBaseUrl + uri;
-    log('URL -> $url');
 
     var request = http.Request('POST', Uri.parse(url));
 
@@ -164,14 +364,9 @@ class ApiHelper {
     request.headers.addAll(headers);
     request.body = json.encode(params);
 
-    log('BODY -> ${request.body}');
-
     try {
       http.StreamedResponse response = await request.send();
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -194,10 +389,8 @@ class ApiHelper {
   /// ================= DELETE API =================
   Future<dynamic> getTypeDelete(String uri) async {
     var authCode = storage.read('authToken');
-    log("AUTH TOKEN -> $authCode");
 
     var url = apiBaseUrl + uri;
-    log('URL -> $url');
 
     var request = http.Request('DELETE', Uri.parse(url));
 
@@ -215,9 +408,6 @@ class ApiHelper {
     try {
       http.StreamedResponse response = await request.send();
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -244,14 +434,15 @@ class ApiHelper {
   /// ================= PUT JSON API =================
   Future<dynamic> getTypePutJson(
     String uri,
-    Map<String, dynamic> params,
-  ) async {
+    Map<String, dynamic> params, {
+    bool withStatus = false,
+  }) async {
+    if (withStatus) {
+      return userRequest(uri, body: params, put: true, trace: true);
+    }
     var authCode = storage.read('authToken');
 
-    log("AUTH TOKEN -> $authCode");
-
     var url = apiBaseUrl + uri;
-    log('URL -> $url');
 
     var request = http.Request('PUT', Uri.parse(url));
 
@@ -267,14 +458,9 @@ class ApiHelper {
     request.headers.addAll(headers);
     request.body = json.encode(params);
 
-    log('BODY -> ${request.body}');
-
     try {
       http.StreamedResponse response = await request.send();
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -295,7 +481,8 @@ class ApiHelper {
   }
 
   /// ================= GET API =================
-  Future<dynamic> getTypeGet(String uri) async {
+  Future<dynamic> getTypeGet(String uri, {bool withStatus = false}) async {
+    if (withStatus) return userRequest(uri, trace: true);
     var authCode = storage.read('authToken');
 
     Map<String, String> headers = {
@@ -305,9 +492,6 @@ class ApiHelper {
 
     var url = apiBaseUrl + uri;
 
-    log('URL -> $url');
-    log('AUTH TOKEN -> $authCode');
-
     var request = http.Request('GET', Uri.parse(url));
 
     request.headers.addAll(headers);
@@ -316,9 +500,6 @@ class ApiHelper {
       http.StreamedResponse response = await request.send();
 
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -349,9 +530,6 @@ class ApiHelper {
 
     var url = apiBaseUrl + uri;
 
-    log('URL -> $url');
-    log('AUTH TOKEN -> $authCode');
-
     var request = http.Request('GET', Uri.parse(url));
 
     request.headers.addAll(headers);
@@ -360,9 +538,6 @@ class ApiHelper {
       http.StreamedResponse response = await request.send();
 
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -391,9 +566,6 @@ class ApiHelper {
       'Content-Type': 'application/json',
     };
 
-    log('URL -> $fullUrl');
-    log('AUTH TOKEN -> $authCode');
-
     var request = http.Request('GET', Uri.parse(fullUrl));
 
     request.headers.addAll(headers);
@@ -402,9 +574,6 @@ class ApiHelper {
       http.StreamedResponse response = await request.send();
 
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -431,28 +600,20 @@ class ApiHelper {
   ]) async {
     var authCode = storage.read('authToken');
 
-    log("AUTH TOKEN -> $authCode");
-    log('URL -> $fullUrl');
-
     var request = http.Request('POST', Uri.parse(fullUrl));
 
     request.headers.addAll({
       'Authorization': 'Bearer $authCode',
       'Content-Type': 'application/json',
     });
-    log('BODY -> $params');
     if (params != null && params.isNotEmpty) {
       request.body = json.encode(params);
-      log('BODY -> ${json.encode(params)}');
     }
 
     try {
       http.StreamedResponse response = await request.send();
 
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       bool isValid = await _handleResponseStatus(response.statusCode);
 
@@ -480,9 +641,6 @@ class ApiHelper {
     String fileField = 'file',
   }) async {
     var authCode = storage.read('authToken');
-    log("AUTH TOKEN -> $authCode");
-    log('URL -> $fullUrl');
-    log('FIELDS -> $fields');
 
     var request = http.MultipartRequest('POST', Uri.parse(fullUrl));
     request.fields.addAll(fields);
@@ -497,9 +655,6 @@ class ApiHelper {
 
       http.StreamedResponse response = await request.send();
       var jsonResponse = await response.stream.bytesToString();
-
-      log('STATUS CODE -> ${response.statusCode}');
-      log('RESPONSE -> $jsonResponse');
 
       if (response.statusCode == 413) {
         return {

@@ -6,7 +6,6 @@ import '../../core/widgets/glass_back_button.dart';
 import '../../core/globalefunction/global_functions.dart';
 import '../home/providers/home_provider.dart';
 import '../payment/tournament_registered_screen.dart';
-import '../../core/apiServices/user_api.dart';
 import 'register_tournament.dart';
 import 'widgets/team_card.dart';
 import 'widgets/edit_team_dialog.dart';
@@ -66,6 +65,7 @@ class _SelectTeamScreenState extends State<SelectTeamScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final provider = Provider.of<HomeProvider>(context, listen: false);
       await provider.fetchTeams();
+      if (!mounted) return;
       if (provider.teamsList.isNotEmpty) {
         _fetchTeamDetails(provider.teamsList.first['id']);
       }
@@ -80,7 +80,7 @@ class _SelectTeamScreenState extends State<SelectTeamScreen> {
       _selectedPlayerIds.clear();
     });
     try {
-      final res = await UserApis().getMyTeamDetails(teamId);
+      final res = await context.read<HomeProvider>().getTeamDetails(teamId);
       if (res != null && res['success'] == true && res['data'] != null) {
         final data = res['data'];
         setState(() {
@@ -94,7 +94,7 @@ class _SelectTeamScreenState extends State<SelectTeamScreen> {
         });
       }
     } catch (e) {
-      debugPrint('Error fetching team details: $e');
+      // Leave selection unavailable until a valid roster is loaded.
     } finally {
       if (mounted) setState(() => _isFetchingTeam = false);
     }
@@ -102,31 +102,35 @@ class _SelectTeamScreenState extends State<SelectTeamScreen> {
 
   void _openCreateTeam() {
     final required = requiredPlayersForTournament(widget.tournament);
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => RegisterNewTeam(
-          tournament: widget.tournament,
-          maxPlayers: required,
-        ),
-      ),
-    ).then((_) {
-      if (mounted) {
-        Provider.of<HomeProvider>(context, listen: false).fetchTeams();
-      }
-    });
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute(
+            builder: (_) => RegisterNewTeam(
+              tournament: widget.tournament,
+              maxPlayers: required,
+            ),
+          ),
+        )
+        .then((_) {
+          if (mounted) {
+            Provider.of<HomeProvider>(context, listen: false).fetchTeams();
+          }
+        });
   }
 
   void _openAddPlayers(Map<String, dynamic> team) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
-            AddPlayersScreen(team: team, tournament: widget.tournament),
-      ),
-    ).then((_) {
-      if (mounted) {
-        Provider.of<HomeProvider>(context, listen: false).fetchTeams();
-      }
-    });
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute(
+            builder: (_) =>
+                AddPlayersScreen(team: team, tournament: widget.tournament),
+          ),
+        )
+        .then((_) {
+          if (mounted) {
+            Provider.of<HomeProvider>(context, listen: false).fetchTeams();
+          }
+        });
   }
 
   void _handleDelete(Map<String, dynamic> team) {

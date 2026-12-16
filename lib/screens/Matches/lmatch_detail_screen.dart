@@ -1,3 +1,4 @@
+import 'captain_action.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -1094,6 +1095,13 @@ class _LiveMatchDetailScreenState extends State<LiveMatchDetailScreen>
           child: Column(
             children: [
               _buildHeader(),
+              if (!_isLive)
+                CaptainAction(
+                  key: ValueKey(widget.matchId),
+                  matchId: widget.matchId,
+                  score: _matchData,
+                  refreshParent: _fetchLiveScore,
+                ),
               const SizedBox(height: 8),
               _buildTabBar(),
               if (_isLoading)

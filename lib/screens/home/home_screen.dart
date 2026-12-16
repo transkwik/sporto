@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import '../../core/apiServices/user_api.dart';
 import 'providers/home_provider.dart';
 import '../auth/providers/auth_provider.dart';
 import '../auth/providers/location_provider.dart';
@@ -263,7 +262,7 @@ class _HomeTabBodyState extends State<_HomeTabBody> {
 
   Future<void> _refreshProfile() async {
     try {
-      final response = await UserApis().getProfile();
+      final response = await context.read<HomeProvider>().getProfile();
       if (!mounted ||
           response is! Map ||
           response['success'] != true ||

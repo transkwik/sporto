@@ -18,6 +18,8 @@ class AuthProvider extends ChangeNotifier {
   String? _sessionKey;
   String? get sessionKey => _sessionKey;
 
+  int _logoutGeneration = 0;
+  int get logoutGeneration => _logoutGeneration;
   Map<String, dynamic>? _checkResponse;
   Map<String, dynamic>? get checkResponse => _checkResponse;
 
@@ -206,6 +208,7 @@ class AuthProvider extends ChangeNotifier {
       if (response != null && response['success'] == true) {
         final storage = GetStorage();
         await storage.remove('authToken');
+        _logoutGeneration++;
         _checkResponse = null;
         _setLoading(false);
         return true;

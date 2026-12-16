@@ -1,3 +1,4 @@
+import 'package:sporto/screens/playground/marketplace.dart' show activeRosterCount;
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 
@@ -30,7 +31,7 @@ class MyTeamCard extends StatelessWidget {
     final avatarColor = const Color(0xFF293241);
     final wins = team['stats']?['wins'] ?? 0;
     final titles = team['stats']?['titles'] ?? 0;
-    final playersCount = team['players']?['current'] ?? 0;
+    final playersCount = activeRosterCount(team) ?? '—';
     final maxPlayers = team['players']?['maximum'];
     final tournamentsPlayed = team['stats']?['tournaments_played'] ?? 0;
     

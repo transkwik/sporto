@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../playground/marketplace.dart';
 import '../../../core/constants/app_colors.dart';
 
 /// Gradient hero card at the top of the Team Details screen: a large avatar
@@ -13,22 +14,22 @@ class TeamDetailHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final teamName = team['team_name'] ?? team['name'] ?? 'Unnamed Team';
-    final sportName = team['sport']?['name'] ?? 'Sport';
-    final captainName = team['captain']?['profile']?['full_name'] ?? team['captain']?['name'] ?? 'Unknown Captain';
-    final location = team['city'] ?? 'Unknown';
-    final isCricket = sportName.toString().toLowerCase() == 'cricket';
-
-    String initials = '?';
-    if (teamName.toString().isNotEmpty) {
-      initials = teamName.toString().substring(0, 1).toUpperCase();
-      if (teamName.toString().contains(' ')) {
-        final parts = teamName.toString().split(' ');
-        if (parts.length > 1 && parts[1].isNotEmpty) {
-          initials = '${parts[0].substring(0, 1)}${parts[1].substring(0, 1)}'.toUpperCase();
-        }
-      }
-    }
+    final teamName = label(team['team_name']) ?? label(team['name']) ?? 'Team';
+    final sportName = label(fields(team['sport'])['name']) ?? 'Sport';
+    final captain = fields(team['captain']);
+    final captainName =
+        label(captain['display_name']) ??
+        label(captain['name']) ??
+        label(fields(captain['profile'])['full_name']) ??
+        'Unknown captain';
+    final location = label(team['city']);
+    final isCricket = sportName.toLowerCase() == 'cricket';
+    final initials = teamName
+        .split(RegExp(r'\s+'))
+        .take(2)
+        .map((word) => word.characters.first)
+        .join()
+        .toUpperCase();
 
     return Stack(
       clipBehavior: Clip.none,
@@ -39,7 +40,9 @@ class TeamDetailHeroCard extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(20, 44, 20, 22),
           decoration: BoxDecoration(
-            gradient: isCricket ? AppColors.playgroundCricketCardGradient : AppColors.playgroundFootballCardGradient,
+            gradient: isCricket
+                ? AppColors.playgroundCricketCardGradient
+                : AppColors.playgroundFootballCardGradient,
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: AppColors.glassBorder),
           ),
@@ -47,7 +50,11 @@ class TeamDetailHeroCard extends StatelessWidget {
             children: [
               Text(
                 teamName,
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 6),
               Text.rich(
@@ -55,29 +62,33 @@ class TeamDetailHeroCard extends StatelessWidget {
                   children: [
                     TextSpan(
                       text: sportName,
-                      style: const TextStyle(color: AppColors.amberAccent, fontSize: 13, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        color: AppColors.amberAccent,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    const TextSpan(text: '  •  Captain: ', style: TextStyle(color: Colors.white54, fontSize: 13)),
+                    const TextSpan(
+                      text: '  •  Captain: ',
+                      style: TextStyle(color: Colors.white54, fontSize: 13),
+                    ),
                     TextSpan(
                       text: captainName,
-                      style: const TextStyle(color: AppColors.mintGreen, fontSize: 13, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        color: AppColors.mintGreen,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 8),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.location_on_outlined, color: Colors.white54, size: 14),
-                  const SizedBox(width: 4),
-                  Text(location, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
-                  const SizedBox(width: 10),
-                  const Icon(Icons.social_distance_rounded, color: Colors.white54, size: 14),
-                  const SizedBox(width: 4),
-                  const Text('N/A', style: TextStyle(color: Colors.white54, fontSize: 12.5)),
-                ],
-              ),
+              if (location != null)
+                Text(
+                  location,
+                  style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+                ),
             ],
           ),
         ),
@@ -86,13 +97,19 @@ class TeamDetailHeroCard extends StatelessWidget {
           height: _avatarSize,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isCricket ? const Color(0xFF1F4A3A) : const Color(0xFF8A4A22),
+            color: isCricket
+                ? const Color(0xFF1F4A3A)
+                : const Color(0xFF8A4A22),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
           ),
           child: Text(
             initials,
-            style: const TextStyle(color: AppColors.mintGreen, fontSize: 20, fontWeight: FontWeight.w800),
+            style: const TextStyle(
+              color: AppColors.mintGreen,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
       ],

@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../models/playground_player_info.dart';
+import 'marketplace.dart';
+import '../profile/wallet/providers/wallet_provider.dart';
 import '../auth/providers/location_provider.dart';
 import '../home/providers/home_provider.dart';
 import '../home/widgets/home_search_bar.dart';
@@ -35,9 +36,11 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final provider = context.read<HomeProvider>();
-      provider.fetchSports();
+      await provider.fetchSports();
+      if (!mounted) return;
       if (!provider.isFetchingAvailableTeams &&
           provider.availableTeamsList.isEmpty) {
         _fetchAvailableTeams(isRefresh: true);
@@ -55,49 +58,78 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
     if (_scrollController.position.pixels >=
         _scrollController.position.maxScrollExtent - 200) {
       final provider = context.read<HomeProvider>();
-      if (!provider.isFetchingAvailableTeams &&
+      if (provider.availableTeamsError == null &&
+          !provider.isFetchingAvailableTeams &&
           !provider.isFetchingMoreAvailableTeams) {
         _fetchAvailableTeams(isRefresh: false);
       }
     }
   }
 
-  void _fetchAvailableTeams({bool isRefresh = false}) {
+  int? get _sportId {
+    final list = context.read<HomeProvider>().sportsList;
+    if (_selectedFilter == 0 || _selectedFilter > list.length) return null;
+    return positiveId(fields(list[_selectedFilter - 1])['id']);
+  }
+
+  Future<void> _refreshPreview() async {
+    final loc = context.read<LocationProvider>();
+    await context.read<HomeProvider>().refreshPlayerPreview(
+      _sportId,
+      loc.latitude != 0 && loc.longitude != 0
+          ? (latitude: loc.latitude, longitude: loc.longitude)
+          : null,
+    );
+  }
+
+  Future<void> _browse(bool players) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => players
+            ? FindPlayerScreen(initialSport: _sportId)
+            : JoinTeamListScreen(initialSport: _sportId),
+      ),
+    );
+    if (mounted) _fetchAvailableTeams(isRefresh: true);
+  }
+
+  Future<void> _fetchAvailableTeams({bool isRefresh = false}) async {
     final provider = context.read<HomeProvider>();
     final locProvider = context.read<LocationProvider>();
 
-    int? sportId;
-    if (_selectedFilter > 0) {
-      final sports = provider.sportsList;
-      if (_selectedFilter - 1 < sports.length) {
-        sportId = sports[_selectedFilter - 1]['id'] as int?;
-      }
-    }
+    final sportId = _sportId;
+    final preview = isRefresh ? _refreshPreview() : null;
 
     double? lat = locProvider.latitude != 0.0 ? locProvider.latitude : null;
     double? lng = locProvider.longitude != 0.0 ? locProvider.longitude : null;
 
-    provider.fetchAvailableTeams(
+    await provider.fetchAvailableTeams(
       isRefresh: isRefresh,
       sportId: sportId,
       latitude: lat,
       longitude: lng,
     );
+    await preview;
   }
 
   List<Map<String, dynamic>> _getFilteredTeams(HomeProvider provider) {
     return provider.availableTeamsList;
   }
 
-  void _openTeamDetail(BuildContext context, Map<String, dynamic> team) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => TeamDetailScreen(team: team)));
+  Future<void> _openTeamDetail(
+    BuildContext context,
+    Map<String, dynamic> team,
+  ) async {
+    final sent = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => TeamDetailScreen(team: team)),
+    );
+    if (mounted && sent == true) _fetchAvailableTeams(isRefresh: true);
   }
 
   Future<void> _joinTeam(Map<String, dynamic> team) async {
     final provider = context.read<HomeProvider>();
-    final teamId = team['id'] as int?;
+    final teamId = positiveId(team['id']);
     if (teamId == null) return;
 
     showDialog(
@@ -114,6 +146,7 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
     if (mounted) {
       Navigator.pop(context); // Close loading dialog
       if (success) {
+        _fetchAvailableTeams(isRefresh: true);
         Fluttertoast.showToast(
           msg: "Join request sent successfully.",
           backgroundColor: Colors.green,
@@ -145,8 +178,8 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           PlaygroundHeader(
-            location: 'Kondapur, Hyderabad',
-            walletBalance: '₹ 500',
+            location: context.watch<LocationProvider>().address,
+            walletBalance: context.watch<WalletProvider>().balanceLabel,
             onLocationTap: () {},
             onAddFunds: () {},
             onNotificationsTap: () {
@@ -167,24 +200,24 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
                   icon: Icons.add_rounded,
                   label: 'Create Team',
                   isPrimary: true,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const PlaygroundCreateTeamScreen()),
-                  ).then((_) {
-                    if (mounted) {
-                      _fetchAvailableTeams(isRefresh: true);
-                    }
-                  }),
+                  onTap: () => Navigator.of(context)
+                      .push(
+                        MaterialPageRoute(
+                          builder: (_) => const PlaygroundCreateTeamScreen(),
+                        ),
+                      )
+                      .then((_) {
+                        if (mounted) {
+                          _fetchAvailableTeams(isRefresh: true);
+                        }
+                      }),
                 ),
               ),
               Expanded(
                 child: PlaygroundActionButton(
                   icon: Icons.group_add_rounded,
                   label: 'Join Team',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const JoinTeamListScreen(),
-                    ),
-                  ),
+                  onTap: () => _browse(false),
                 ),
               ),
               Expanded(
@@ -200,9 +233,7 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
                 child: PlaygroundActionButton(
                   icon: Icons.person_search_rounded,
                   label: 'Find Player',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const FindPlayerScreen()),
-                  ),
+                  onTap: () => _browse(true),
                 ),
               ),
             ],
@@ -253,7 +284,7 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
           ),
           const SizedBox(height: 26),
           const Text(
-            'Teams Looking for Players',
+            'Public teams',
             style: TextStyle(
               color: Colors.white,
               fontSize: 15,
@@ -264,6 +295,11 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
           if (isLoading)
             const Center(
               child: CircularProgressIndicator(color: AppColors.mintGreen),
+            )
+          else if (homeProvider.availableTeamsError != null)
+            TextButton(
+              onPressed: () => _fetchAvailableTeams(isRefresh: true),
+              child: Text('${homeProvider.availableTeamsError} Retry'),
             )
           else if (filteredTeams.isEmpty)
             const Center(
@@ -290,17 +326,39 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
               ),
             ),
           const SizedBox(height: 12),
-          const Text(
-            'Players Available Nearby',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+          if (_sportId != null) ...[
+            const Text(
+              'Available players',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (homeProvider.playerPreview.loading)
+              const LinearProgressIndicator()
+            else if (homeProvider.playerPreview.error != null)
+              TextButton(
+                onPressed: _refreshPreview,
+                child: Text('${homeProvider.playerPreview.error} Retry'),
+              )
+            else if (homeProvider.playerPreview.items.isEmpty)
+              const Text(
+                'No players available.',
+                style: TextStyle(color: Colors.white60),
+              )
+            else
+              for (final player in homeProvider.playerPreview.items.take(3))
+                PlaygroundPlayerCard(player: player),
+          ],
+          TextButton(
+            onPressed: () => _browse(true),
+            child: const Text(
+              'Find players by sport',
+              style: TextStyle(color: AppColors.mintGreen),
             ),
           ),
-          const SizedBox(height: 14),
-          for (final player in dummyPlaygroundPlayers)
-            PlaygroundPlayerCard(player: player, onInvite: () {}),
         ],
       ),
     );

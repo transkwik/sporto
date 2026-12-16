@@ -32,7 +32,7 @@ class _RefereeSportLocationScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<HomeProvider>().fetchSports();
+      if (mounted) context.read<HomeProvider>().fetchSports();
     });
   }
 
@@ -282,8 +282,7 @@ class _RefereeSportLocationScreenState
                             ? rawItem
                             : <String, dynamic>{};
                         final sportId = mapItem['id']?.toString();
-                        final selected =
-                            sportId != null && sportId == activeId;
+                        final selected = sportId != null && sportId == activeId;
 
                         final rawName = mapItem['name']?.toString().trim();
                         final String name =

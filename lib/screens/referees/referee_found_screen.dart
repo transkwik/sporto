@@ -4,13 +4,7 @@ import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
 import 'referee_hub_screen.dart';
 
-/// Final step after payment (design: "REFEREE FOUND!").
-///
-/// * Quick Book → "REFEREE FOUND!" (referee assigned, or "To Be Assigned").
-/// * Browse     → "BOOKING CONFIRMED!" with the chosen referee.
-///
-/// The booking/payment screens are removed from the stack before this screen
-/// is pushed, so every back action returns to Home.
+/// Show the persisted booking status separately from payment success.
 class RefereeFoundScreen extends StatelessWidget {
   const RefereeFoundScreen({super.key, required this.draft});
 
@@ -33,29 +27,14 @@ class RefereeFoundScreen extends StatelessWidget {
     );
   }
 
-  /// "PENDING_PAYMENT" → "Pending Payment". Paid / confirmed → "Booking Confirmed".
-  String _statusLabel(RefereeBookingReceipt? booking) {
-    if (booking == null) return 'Booking Confirmed';
-    final payment = booking.paymentStatus.toUpperCase();
-    final status = (booking.displayStatus ?? booking.bookingStatus).toUpperCase();
-    if (payment == 'PAID' ||
-        payment == 'SUCCESS' ||
-        status.contains('CONFIRMED') ||
-        status.contains('SEARCHING') ||
-        status.contains('ASSIGN')) {
-      return 'Booking Confirmed';
-    }
-    return status
-        .split('_')
-        .where((w) => w.isNotEmpty)
-        .map((w) => '${w[0]}${w.substring(1).toLowerCase()}')
-        .join(' ');
-  }
+  String _statusLabel(RefereeBookingReceipt? booking) =>
+      (booking?.bookingStatus ?? 'Unavailable').replaceAll('_', ' ');
 
   bool _isWarning(RefereeBookingReceipt? booking) {
     if (booking == null) return false;
-    final s = '${booking.displayStatus ?? booking.bookingStatus} ${booking.paymentStatus}'
-        .toUpperCase();
+    final s =
+        '${booking.displayStatus ?? booking.bookingStatus} ${booking.paymentStatus}'
+            .toUpperCase();
     return s.contains('EXPIRED') ||
         s.contains('CANCEL') ||
         s.contains('FAIL') ||
@@ -119,7 +98,7 @@ class RefereeFoundScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 32),
                     Text(
-                      isQuick ? 'REFEREE FOUND!' : 'BOOKING CONFIRMED!',
+                      _statusLabel(booking),
                       textAlign: TextAlign.center,
                       style: GoogleFonts.quicksand(
                         color: Colors.white,
@@ -129,7 +108,11 @@ class RefereeFoundScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Your registration for SPOTO Random $sport is confirmed.',
+                      booking?.bookingStatus == 'CONFIRMED'
+                          ? 'Your $sport referee has accepted.'
+                          : isQuick
+                          ? 'Payment received. Check My Bookings for the assignment.'
+                          : 'Payment received. Check My Bookings for referee acceptance.',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.quicksand(
                         color: Colors.white54,
@@ -236,7 +219,7 @@ class RefereeFoundScreen extends StatelessWidget {
                                     const SizedBox(width: 2),
                                     Flexible(
                                       child: Text(
-                                        '${official.ratingDisplayLabel}  •  ${official.experienceYears} yrs  •  ${official.level}',
+                                        '${official.ratingDisplayLabel}  •  ${official.experienceYears ?? '—'} yrs  •  ${official.level}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.quicksand(
@@ -249,7 +232,7 @@ class RefereeFoundScreen extends StatelessWidget {
                                   ],
                                 ),
                                 Text(
-                                  '${official.matches} ${official.matches == 1 ? 'match' : 'matches'}  •  ${official.shortDistanceLabel}',
+                                  '${official.matches ?? '—'} ${official.matches == 1 ? 'match' : 'matches'}  •  ${official.shortDistanceLabel}',
                                   style: GoogleFonts.quicksand(
                                     color: Colors.white54,
                                     fontSize: 12.5,
@@ -339,7 +322,8 @@ class RefereeFoundScreen extends StatelessWidget {
                           Expanded(
                             child: _StatCell(
                               label: 'Date',
-                              value: booking?.formattedDateLabel ??
+                              value:
+                                  booking?.formattedDateLabel ??
                                   draft.dateLabel,
                               align: CrossAxisAlignment.start,
                             ),
@@ -348,7 +332,8 @@ class RefereeFoundScreen extends StatelessWidget {
                           Expanded(
                             child: _StatCell(
                               label: 'Start Time',
-                              value: booking?.formattedStartTimeLabel ??
+                              value:
+                                  booking?.formattedStartTimeLabel ??
                                   draft.timeLabel,
                               align: CrossAxisAlignment.start,
                             ),
@@ -357,7 +342,8 @@ class RefereeFoundScreen extends StatelessWidget {
                           Expanded(
                             child: _StatCell(
                               label: 'Duration',
-                              value: booking?.formattedDurationLabel ??
+                              value:
+                                  booking?.formattedDurationLabel ??
                                   draft.durationLabel,
                               align: CrossAxisAlignment.end,
                             ),

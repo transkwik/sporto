@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import '../../core/apiServices/user_api.dart';
 import '../../models/referee_info.dart';
 
 /// Creates a pending-payment booking (Quick or Direct) and attaches the server
 /// response to the draft.
 Future<RefereeBookingDraft> createQuickRefereeBooking(
   RefereeBookingDraft draft,
+  Future<dynamic> Function(Map<String, dynamic>) create,
 ) async {
   if (!draft.autoMatch && draft.official == null) {
     throw const FormatException('Please select a referee.');
@@ -26,32 +26,12 @@ Future<RefereeBookingDraft> createQuickRefereeBooking(
 
   dynamic response;
   try {
-    response = await UserApis()
-        .createRefereeBooking(draft.toCreateBookingPayload())
-        .timeout(const Duration(seconds: 20));
+    response = await create(
+      draft.toCreateBookingPayload(),
+    ).timeout(const Duration(seconds: 20));
   } on TimeoutException {
     throw const FormatException(
       'Booking request timed out. Check your bookings before trying again.',
-    );
-  }
-  if (response is! Map || response['success'] != true) {
-    String? message;
-    if (response is Map) {
-      final errors = response['errors'];
-      if (errors is Map && errors.values.isNotEmpty) {
-        final firstError = errors.values.first;
-        if (firstError is List && firstError.isNotEmpty) {
-          message = firstError.first?.toString();
-        } else if (firstError != null) {
-          message = firstError.toString();
-        }
-      }
-      message ??= (response['message'] ?? response['error'])?.toString();
-    }
-    throw FormatException(
-      message?.trim().isNotEmpty == true
-          ? message!.trim()
-          : 'Could not create the booking. Please try again.',
     );
   }
   final data = response['data'];
@@ -62,6 +42,12 @@ Future<RefereeBookingDraft> createQuickRefereeBooking(
     Map<String, dynamic>.from(data),
     serverMessage: response['message']?.toString(),
   );
+  if (booking.extensionOfBookingId != null ||
+      (booking.sportId != null && booking.sportId != draft.sportId)) {
+    throw const FormatException(
+      'Unexpected booking returned. Check My Bookings.',
+    );
+  }
   return draft.copyWith(
     booking: booking,
     sportId: booking.sportId ?? draft.sportId,

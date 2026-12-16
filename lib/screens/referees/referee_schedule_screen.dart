@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
-import 'create_referee_booking.dart';
 import 'referee_booking_summary_screen.dart';
 import 'referee_choose_list_screen.dart';
 import 'widgets/referee_venue_card.dart';
@@ -61,9 +60,7 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
   /// Booked hours — Hourly: 1…6, Per Day: 8 or 10.
   int _hours = 1;
   Timer? _clockTicker;
-  bool _isCreating = false;
-  String? _createdPayload;
-  RefereeBookingDraft? _createdDraft;
+  bool _openingSummary = false;
 
   @override
   void initState() {
@@ -197,7 +194,7 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
   void _selectHours(int h) => setState(() => _hours = h);
 
   Future<void> _continue() async {
-    if (_isCreating) return;
+    if (_openingSummary) return;
     // Re-check against the clock right before moving on.
     setState(_ensureValidSelection);
     final start = _selectedStart;
@@ -222,46 +219,18 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
 
     // Quick Book, or a referee already chosen → summary. Otherwise browse list.
     final goToSummary = draft.autoMatch || draft.official != null;
-    draft.printBookingPayload();
-    var nextDraft = draft;
-    if (goToSummary) {
-      final cached = _createdDraft;
-      final expiresAt = cached?.booking?.expiresAt;
-      if (_createdPayload == draft.bookingPayloadJson &&
-          cached != null &&
-          (expiresAt == null || expiresAt.isAfter(DateTime.now()))) {
-        nextDraft = cached;
-      } else {
-        setState(() => _isCreating = true);
-        try {
-          nextDraft = await createQuickRefereeBooking(draft);
-          _createdPayload = draft.bookingPayloadJson;
-          _createdDraft = nextDraft;
-        } on FormatException catch (e) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(e.message)),
-          );
-          return;
-        } catch (_) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not create the booking. Please try again.')),
-          );
-          return;
-        } finally {
-          if (mounted) setState(() => _isCreating = false);
-        }
-        if (!mounted) return;
-      }
+    setState(() => _openingSummary = true);
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => goToSummary
+              ? RefereeBookingSummaryScreen(draft: draft)
+              : RefereeChooseListScreen(draft: draft),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _openingSummary = false);
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => goToSummary
-            ? RefereeBookingSummaryScreen(draft: nextDraft)
-            : RefereeChooseListScreen(draft: nextDraft),
-      ),
-    );
   }
 
   @override
@@ -274,7 +243,7 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
     final end = _endAt;
 
     return PopScope(
-      canPop: !_isCreating,
+      canPop: !_openingSummary,
       child: Scaffold(
         backgroundColor: _pageBg,
         body: ColoredBox(
@@ -289,197 +258,200 @@ class _RefereeScheduleScreenState extends State<RefereeScheduleScreen> {
                       Row(
                         children: [
                           GlassBackButton(
-                            onTap: _isCreating
+                            onTap: _openingSummary
                                 ? () {}
                                 : () => Navigator.of(context).pop(),
                           ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Your Sponsorship',
-                          style: GoogleFonts.quicksand(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                          const SizedBox(width: 10),
+                          Text(
+                            'Your Sponsorship',
+                            style: GoogleFonts.quicksand(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      RefereeVenueCard(draft: widget.draft),
+                      const SizedBox(height: 22),
+                      Text(
+                        'Booking Type',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.quicksand(
+                          color: _questionBlue,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: _idleFill,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _TypePill(
+                                label: 'Hourly',
+                                selected: _hourly,
+                                onTap: () => _setHourly(true),
+                              ),
+                              _TypePill(
+                                label: 'Per Day',
+                                selected: !_hourly,
+                                onTap: () => _setHourly(false),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    RefereeVenueCard(draft: widget.draft),
-                    const SizedBox(height: 22),
-                    Text(
-                      'Booking Type',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.quicksand(
-                        color: _questionBlue,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: _idleFill,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _TypePill(
-                              label: 'Hourly',
-                              selected: _hourly,
-                              onTap: () => _setHourly(true),
-                            ),
-                            _TypePill(
-                              label: 'Per Day',
-                              selected: !_hourly,
-                              onTap: () => _setHourly(false),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
+                      const SizedBox(height: 22),
 
-                    // Date
-                    const _SectionLabel('Date'),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 40,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: dates.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 8),
-                        itemBuilder: (context, index) {
-                          final d = dates[index];
-                          return _YellowChip(
-                            label: _dateChipLabel(d),
-                            selected: d == _selectedDate,
-                            onTap: () => _selectDate(d),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Start time
-                    const _SectionLabel('Start Time'),
-                    const SizedBox(height: 10),
-                    if (slots.isEmpty)
-                      Text(
-                        'No slots left for this date.',
-                        style: GoogleFonts.quicksand(
-                          color: Colors.white54,
-                          fontSize: 13,
-                        ),
-                      )
-                    else
+                      // Date
+                      const _SectionLabel('Date'),
+                      const SizedBox(height: 10),
                       SizedBox(
                         height: 40,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
-                          itemCount: slots.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(width: 8),
+                          itemCount: dates.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
                           itemBuilder: (context, index) {
-                            final s = slots[index];
+                            final d = dates[index];
                             return _YellowChip(
-                              label: _timeFmt.format(s),
-                              selected: s == _selectedStart,
-                              onTap: () => _selectStart(s),
+                              label: _dateChipLabel(d),
+                              selected: d == _selectedDate,
+                              onTap: () => _selectDate(d),
                             );
                           },
                         ),
                       ),
-                    const SizedBox(height: 20),
+                      const SizedBox(height: 20),
 
-                    // Hourly → "Duration" (1…6 hours). Per Day → "Slot" (8 / 10 Hrs).
-                    _SectionLabel(_hourly ? 'Duration' : 'Slot'),
-                    if (!_hourly) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Referee stays with you for the selected hours',
-                        style: GoogleFonts.quicksand(
-                          color: Colors.white38,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final n in hourOptions)
-                          _YellowChip(
-                            label: _hoursLabel(n),
-                            selected: _hours == n,
-                            wide: !_hourly,
-                            onTap: () => _selectHours(n),
+                      // Start time
+                      const _SectionLabel('Start Time'),
+                      const SizedBox(height: 10),
+                      if (slots.isEmpty)
+                        Text(
+                          'No slots left for this date.',
+                          style: GoogleFonts.quicksand(
+                            color: Colors.white54,
+                            fontSize: 13,
                           ),
-                      ],
-                    ),
+                        )
+                      else
+                        SizedBox(
+                          height: 40,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: slots.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (context, index) {
+                              final s = slots[index];
+                              return _YellowChip(
+                                label: _timeFmt.format(s),
+                                selected: s == _selectedStart,
+                                onTap: () => _selectStart(s),
+                              );
+                            },
+                          ),
+                        ),
+                      const SizedBox(height: 20),
 
-                    // Selected slot summary
-                    if (_selectedStart != null && end != null) ...[
-                      const SizedBox(height: 22),
-                      _SlotSummary(
-                        start: _selectedStart!,
-                        end: end,
-                        typeLabel: _hourly ? 'Hourly' : 'Per Day',
-                        durationLabel: _hoursLabel(_hours),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
-                child: GestureDetector(
-                  onTap: _isCreating ? null : _continue,
-                  child: Container(
-                    height: 52,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      gradient: AppColors.bannerGradient,
-                      borderRadius: BorderRadius.circular(26),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF7A1E).withValues(alpha: 0.4),
-                          blurRadius: 22,
-                          offset: const Offset(0, 10),
+                      // Hourly → "Duration" (1…6 hours). Per Day → "Slot" (8 / 10 Hrs).
+                      _SectionLabel(_hourly ? 'Duration' : 'Slot'),
+                      if (!_hourly) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Referee stays with you for the selected hours',
+                          style: GoogleFonts.quicksand(
+                            color: Colors.white38,
+                            fontSize: 12,
+                          ),
                         ),
                       ],
-                    ),
-                    child: _isCreating
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final n in hourOptions)
+                            _YellowChip(
+                              label: _hoursLabel(n),
+                              selected: _hours == n,
+                              wide: !_hourly,
+                              onTap: () => _selectHours(n),
                             ),
-                          )
-                        : Text(
-                            widget.draft.autoMatch || widget.draft.official != null
-                                ? 'Continue to Booking'
-                                : 'Find Referees',
-                            style: GoogleFonts.quicksand(
-                              color: Colors.white,
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                        ],
+                      ),
+
+                      // Selected slot summary
+                      if (_selectedStart != null && end != null) ...[
+                        const SizedBox(height: 22),
+                        _SlotSummary(
+                          start: _selectedStart!,
+                          end: end,
+                          typeLabel: _hourly ? 'Hourly' : 'Per Day',
+                          durationLabel: _hoursLabel(_hours),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
+                  child: GestureDetector(
+                    onTap: _openingSummary ? null : _continue,
+                    child: Container(
+                      height: 52,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: AppColors.bannerGradient,
+                        borderRadius: BorderRadius.circular(26),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(
+                              0xFFFF7A1E,
+                            ).withValues(alpha: 0.4),
+                            blurRadius: 22,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: _openingSummary
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              widget.draft.autoMatch ||
+                                      widget.draft.official != null
+                                  ? 'Continue to Booking'
+                                  : 'Find Referees',
+                              style: GoogleFonts.quicksand(
+                                color: Colors.white,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
     );
   }
 }

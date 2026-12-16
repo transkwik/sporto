@@ -5,10 +5,18 @@ import '../../../core/constants/app_colors.dart';
 const playgroundLime = Color(0xFFC6F04D);
 
 class ReadyToPlayBanner extends StatelessWidget {
-  const ReadyToPlayBanner({super.key, required this.enabled, required this.onChanged});
+  const ReadyToPlayBanner({
+    super.key,
+    required this.enabled,
+    required this.onChanged,
+    required this.sport,
+    required this.busy,
+  });
 
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
+  final bool? enabled;
+  final ValueChanged<bool>? onChanged;
+  final String sport;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +51,15 @@ class ReadyToPlayBanner extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  'Available  for teams',
+                  busy
+                      ? (enabled == null
+                            ? 'Checking availability…'
+                            : 'Updating…')
+                      : enabled == null
+                      ? 'Availability unknown'
+                      : enabled!
+                      ? 'Available for teams'
+                      : 'Unavailable for teams',
                   style: GoogleFonts.quicksand(
                     color: Colors.black87,
                     fontSize: 12.5,
@@ -53,14 +69,30 @@ class ReadyToPlayBanner extends StatelessWidget {
               ],
             ),
           ),
-          Switch.adaptive(
-            value: enabled,
-            onChanged: onChanged,
-            activeTrackColor: Colors.black87,
-            activeThumbColor: Colors.white,
-            inactiveTrackColor: Colors.black26,
-            inactiveThumbColor: Colors.white,
-          ),
+          if (busy)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(
+                  color: Colors.black,
+                  strokeWidth: 2,
+                ),
+              ),
+            )
+          else if (enabled != null)
+            Semantics(
+              label: "I'm ready to play $sport",
+              child: Switch.adaptive(
+                key: ValueKey(sport),
+                value: enabled!,
+                onChanged: onChanged,
+                activeTrackColor: Colors.black87,
+                activeThumbColor: Colors.white,
+                inactiveTrackColor: Colors.black26,
+                inactiveThumbColor: Colors.white,
+              ),
+            ),
         ],
       ),
     );
@@ -97,11 +129,17 @@ class LimeSportChips extends StatelessWidget {
               decoration: BoxDecoration(
                 color: selected ? playgroundLime : const Color(0xFF1A1E28),
                 borderRadius: BorderRadius.circular(20),
-                border: selected ? null : Border.all(color: AppColors.glassBorder),
+                border: selected
+                    ? null
+                    : Border.all(color: AppColors.glassBorder),
               ),
               child: Row(
                 children: [
-                  Icon(icon, size: 15, color: selected ? Colors.black87 : Colors.white70),
+                  Icon(
+                    icon,
+                    size: 15,
+                    color: selected ? Colors.black87 : Colors.white70,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     label,
@@ -196,7 +234,11 @@ class _Pill extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 16, color: selected ? Colors.black87 : Colors.white54),
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? Colors.black87 : Colors.white54,
+            ),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -272,10 +314,15 @@ class RoleUnderlineFilters extends StatelessWidget {
             ),
           ),
         ),
-        GestureDetector(
-          onTap: onSort,
-          child: const Icon(Icons.swap_vert_rounded, color: Colors.white70, size: 22),
-        ),
+        if (onSort != null)
+          GestureDetector(
+            onTap: onSort,
+            child: const Icon(
+              Icons.swap_vert_rounded,
+              color: Colors.white70,
+              size: 22,
+            ),
+          ),
       ],
     );
   }

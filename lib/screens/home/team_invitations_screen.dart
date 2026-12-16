@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/globalefunction/global_functions.dart';
 import '../../core/widgets/glass_back_button.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../models/team_invitation.dart';
 import 'providers/home_provider.dart';
 
@@ -17,20 +16,25 @@ class TeamInvitationsScreen extends StatefulWidget {
 }
 
 class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
-  final List<TeamInvitation> _invites = [];
-  bool _isLoading = true;
-  bool _isLoadingMore = false;
-  bool _hasMore = true;
-  int _currentPage = 1;
-  final int _perPage = 10;
+  late final _results = context.read<HomeProvider>().invitationResults(
+    () => _currentSearch,
+  );
+  List<TeamInvitation> get _invites => _results.items;
+  String? get _loadError => _results.error;
+  bool get _isLoading => !_results.loaded || _results.isLoading;
+  bool get _isLoadingMore => _results.isFetchingMore;
+  bool get _hasMore => _results.hasMore;
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   String _currentSearch = '';
+  int get _pending => _results.total ?? _invites.length;
 
   @override
   void initState() {
     super.initState();
-    _fetchInvitations();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchInvitations();
+    });
     _scrollController.addListener(_onScroll);
   }
 
@@ -42,61 +46,18 @@ class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
-      if (!_isLoadingMore && _hasMore) {
-        _currentPage++;
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
+      if (!_isLoading && !_isLoadingMore && _hasMore && _loadError == null) {
         _fetchInvitations(isLoadMore: true);
       }
     }
   }
 
-  Future<void> _fetchInvitations({bool isLoadMore = false}) async {
-    if (isLoadMore) {
-      setState(() => _isLoadingMore = true);
-    } else {
-      setState(() => _isLoading = true);
-    }
-
-    try {
-      final res = await UserApis().getInvitations(_currentPage, _perPage, _currentSearch);
-      if (res != null && res['success'] == true && res['data'] is List) {
-        final List<dynamic> data = res['data'];
-        final newInvites = data.map((json) => TeamInvitation.fromJson(json)).toList();
-        
-        setState(() {
-          if (isLoadMore) {
-            _invites.addAll(newInvites);
-          } else {
-            _invites.clear();
-            _invites.addAll(newInvites);
-          }
-          final meta = res['meta'];
-          if (meta != null) {
-            _hasMore = _currentPage < (meta['last_page'] ?? 1);
-          } else {
-            _hasMore = newInvites.length == _perPage;
-          }
-          _isLoading = false;
-          _isLoadingMore = false;
-        });
-      } else {
-        setState(() {
-          _isLoading = false;
-          _isLoadingMore = false;
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _isLoading = false;
-        _isLoadingMore = false;
-      });
-    }
-  }
-
+  Future<void> _fetchInvitations({bool isLoadMore = false}) =>
+      _results.fetch(isRefresh: !isLoadMore);
   void _onSearchChanged(String val) {
-    _currentSearch = val;
-    _currentPage = 1;
-    _hasMore = true;
+    _currentSearch = val.trim();
     _fetchInvitations();
   }
 
@@ -104,7 +65,9 @@ class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator(color: AppColors.mintGreen)),
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(color: AppColors.mintGreen),
+      ),
     );
 
     try {
@@ -113,20 +76,27 @@ class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
           ? await homeProvider.acceptInvitation(invite.id)
           : await homeProvider.rejectInvitation(invite.id);
 
-      if (mounted) Navigator.pop(context); // close loader
+      if (!mounted) return;
+      Navigator.pop(context); // close loader
 
       if (res != null && res['success'] == true) {
-        setState(() => _invites.removeWhere((item) => item.id == invite.id));
+        _fetchInvitations();
         if (mounted) {
           MCP.showMessage(
             context,
-            res['message'] ?? (accepted ? 'Invitation accepted.' : 'Invitation rejected.'),
-            backgroundColor: accepted ? Colors.green.shade600 : Colors.red.shade600,
+            res['message'] ??
+                (accepted ? 'Invitation accepted.' : 'Invitation rejected.'),
+            backgroundColor: accepted
+                ? Colors.green.shade600
+                : Colors.red.shade600,
           );
         }
       } else {
         if (mounted) {
-          MCP.showMessage(context, res?['message'] ?? 'Failed to process invitation');
+          MCP.showMessage(
+            context,
+            res?['message'] ?? 'Failed to process invitation',
+          );
         }
       }
     } catch (e) {
@@ -139,10 +109,13 @@ class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<HomeProvider>();
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.authBackgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: AppColors.authBackgroundGradient,
+        ),
         child: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -173,7 +146,10 @@ class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
                 child: TextField(
                   controller: _searchController,
                   onChanged: _onSearchChanged,
-                  style: GoogleFonts.quicksand(color: Colors.white, fontSize: 14),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white,
+                    fontSize: 14,
+                  ),
                   decoration: InputDecoration(
                     hintText: 'Search by team or sport...',
                     hintStyle: GoogleFonts.quicksand(color: Colors.white38),
@@ -188,13 +164,13 @@ class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
                   ),
                 ),
               ),
-              if (!_isLoading)
+              if (!_isLoading && _loadError == null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
                   child: Text(
-                    _invites.isEmpty
+                    _pending == 0
                         ? 'You have no team invitations'
-                        : 'You have ${_invites.length} pending invitation${_invites.length == 1 ? '' : 's'}',
+                        : 'You have $_pending pending invitation${_pending == 1 ? '' : 's'}',
                     style: GoogleFonts.quicksand(
                       color: Colors.white54,
                       fontSize: 13.5,
@@ -204,35 +180,70 @@ class _TeamInvitationsScreenState extends State<TeamInvitationsScreen> {
                 ),
               Expanded(
                 child: _isLoading
-                    ? const Center(child: CircularProgressIndicator(color: AppColors.mintGreen))
-                    : _invites.isEmpty
-                    ? Center(
-                        child: Text(
-                          'All caught up.',
-                          style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 14),
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.mintGreen,
                         ),
                       )
-                    : ListView.separated(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-                        itemCount: _invites.length + (_isLoadingMore ? 1 : 0),
-                        separatorBuilder: (_, __) => const SizedBox(height: 12),
-                        itemBuilder: (context, index) {
-                          if (index == _invites.length) {
-                            return const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(8.0),
-                                child: CircularProgressIndicator(color: AppColors.mintGreen),
+                    : _loadError != null && _invites.isEmpty
+                    ? Center(
+                        child: TextButton(
+                          onPressed: () => _fetchInvitations(),
+                          child: Text('$_loadError Retry'),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: () => _fetchInvitations(),
+                        child: _invites.isEmpty
+                            ? CustomScrollView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                slivers: [
+                                  SliverFillRemaining(
+                                    hasScrollBody: false,
+                                    child: Center(
+                                      child: Text(
+                                        'All caught up.',
+                                        style: GoogleFonts.quicksand(
+                                          color: Colors.white38,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : ListView.separated(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                controller: _scrollController,
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  16,
+                                  20,
+                                  28,
+                                ),
+                                itemCount:
+                                    _invites.length + (_isLoadingMore ? 1 : 0),
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 12),
+                                itemBuilder: (context, index) {
+                                  if (index == _invites.length) {
+                                    return const Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.all(8.0),
+                                        child: CircularProgressIndicator(
+                                          color: AppColors.mintGreen,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                  final invite = _invites[index];
+                                  return _InviteCard(
+                                    invite: invite,
+                                    onAccept: () => _respond(invite, true),
+                                    onReject: () => _respond(invite, false),
+                                  );
+                                },
                               ),
-                            );
-                          }
-                          final invite = _invites[index];
-                          return _InviteCard(
-                            invite: invite,
-                            onAccept: () => _respond(invite, true),
-                            onReject: () => _respond(invite, false),
-                          );
-                        },
                       ),
               ),
             ],
@@ -283,9 +294,18 @@ class _InviteCard extends StatelessWidget {
                 child: invite.logoUrl != null
                     ? ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.network(invite.logoUrl!, width: 42, height: 42, fit: BoxFit.cover),
+                        child: Image.network(
+                          invite.logoUrl!,
+                          width: 42,
+                          height: 42,
+                          fit: BoxFit.cover,
+                        ),
                       )
-                    : const Icon(Icons.sports_cricket_rounded, color: AppColors.amberAccent, size: 22),
+                    : const Icon(
+                        Icons.sports_cricket_rounded,
+                        color: AppColors.amberAccent,
+                        size: 22,
+                      ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -307,7 +327,10 @@ class _InviteCard extends StatelessWidget {
                       'Invited by: ${invite.captain}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12.5),
+                      style: GoogleFonts.quicksand(
+                        color: Colors.white54,
+                        fontSize: 12.5,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -326,12 +349,20 @@ class _InviteCard extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             children: [
-              const Icon(Icons.access_time_rounded, color: Colors.white38, size: 16),
+              const Icon(
+                Icons.access_time_rounded,
+                color: Colors.white38,
+                size: 16,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   invite.createdAt.split('T').first,
-                  style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w500),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
@@ -340,9 +371,19 @@ class _InviteCard extends StatelessWidget {
           Flex(
             direction: narrow ? Axis.vertical : Axis.horizontal,
             children: [
-              _ActionButton(label: 'Accept', filled: true, onTap: onAccept, expand: !narrow),
+              _ActionButton(
+                label: 'Accept',
+                filled: true,
+                onTap: onAccept,
+                expand: !narrow,
+              ),
               SizedBox(width: narrow ? 0 : 10, height: narrow ? 10 : 0),
-              _ActionButton(label: 'Reject', filled: false, onTap: onReject, expand: !narrow),
+              _ActionButton(
+                label: 'Reject',
+                filled: false,
+                onTap: onReject,
+                expand: !narrow,
+              ),
             ],
           ),
         ],

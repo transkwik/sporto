@@ -3,30 +3,54 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../home/providers/home_provider.dart';
-import 'join_team_payment_screen.dart';
+import '../playground/marketplace.dart';
+import '../playground/widgets/playground_team_card.dart';
+import '../auth/providers/auth_provider.dart';
 import 'invite_player_screen.dart';
-import 'widgets/captain_card.dart';
-import 'widgets/entry_fee_card.dart';
-import 'widgets/squad_list_card.dart';
 import 'widgets/team_detail_hero_card.dart';
-import 'widgets/team_needs_banner.dart';
-import 'widgets/team_stats_pill.dart';
-import 'widgets/warning_notice_banner.dart';
 
-/// Full profile of a team surfaced from the Playground "Teams Looking for
-/// Players" list: roster stats, captain form, current squad, the
-/// requester's entry fee share, and a "Join Team" call to action.
-class TeamDetailScreen extends StatelessWidget {
+class TeamDetailScreen extends StatefulWidget {
   const TeamDetailScreen({super.key, required this.team});
+  final RowData team;
+  @override
+  State<TeamDetailScreen> createState() => _TeamDetailScreenState();
+}
 
-  final Map<String, dynamic> team;
+class _TeamDetailScreenState extends State<TeamDetailScreen> {
+  bool busy = false;
+
+  Future<void> join(int id) async {
+    if (busy) return;
+    setState(() => busy = true);
+    final res = await context.read<HomeProvider>().joinTeamRequest(id);
+    if (!mounted) return;
+    setState(() => busy = false);
+    final ok = res?['success'] == true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Join request sent. Waiting for captain approval.'
+              : apiError(res ?? {}, 'Could not send join request.'),
+        ),
+      ),
+    );
+    if (ok) Navigator.pop(context, true);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final maxPlayers = team['total_players'] ?? 11;
-    final playersCount = team['members']?['current_count'] ?? 0;
-    final captainName = team['captain']?['profile']?['full_name'] ?? team['captain']?['name'] ?? 'Unknown Captain';
-
+    final team = widget.team;
+    final id = positiveId(team['id']);
+    final sport = positiveId(team['sport_id'] ?? fields(team['sport'])['id']);
+    final auth = fields(context.watch<AuthProvider>().checkResponse);
+    final user = profileUserId(auth);
+    final action = teamAction(
+      team,
+      context.watch<HomeProvider>().hasRequestedToJoin(id ?? -1),
+    );
+    final count = int.tryParse("${fields(team['members'])['current_count']}");
+    final owned = id != null && sport != null && canInvite(team, sport, user);
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
@@ -34,173 +58,65 @@ class TeamDetailScreen extends StatelessWidget {
           gradient: AppColors.authBackgroundGradient,
         ),
         child: SafeArea(
-          child: Column(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Row(
-                  children: [
-                    GlassBackButton(onTap: () => Navigator.of(context).pop()),
-                    const SizedBox(width: 14),
-                    const Text(
-                      'Team Details',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
+              Row(
+                children: [
+                  GlassBackButton(onTap: () => Navigator.pop(context)),
+                  const SizedBox(width: 14),
+                  const Text(
+                    'Team Details',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              TeamDetailHeroCard(team: team),
+              const SizedBox(height: 20),
+              if (count != null && count >= 0)
+                ListTile(
+                  leading: const Icon(
+                    Icons.groups_rounded,
+                    color: AppColors.mintGreen,
+                  ),
+                  title: const Text(
+                    'Current squad',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  trailing: Text(
+                    '$count ${count == 1 ? "player" : "players"}',
+                    style: const TextStyle(color: Colors.white),
+                  ),
                 ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                  children: [
-                    TeamDetailHeroCard(team: team),
-                    const SizedBox(height: 18),
-                    TeamStatsPill(
-                      wins: 0,
-                      playersCount: playersCount,
-                      maxPlayers: maxPlayers,
-                    ),
-                    const SizedBox(height: 14),
-                    TeamNeedsBanner(
-                      position: 'Any',
-                      onInvite: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => InvitePlayerScreen(team: team),
-                          ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 26),
-                    const Text(
-                      'Captain',
-                      style: TextStyle(
-                        color: Colors.white60,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    CaptainCard(
-                      name: captainName,
-                      winRate: 'N/A',
-                      tournaments: 0,
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Current Squad',
-                      style: TextStyle(
-                        color: Colors.white60,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    const SquadListCard(squad: []),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Your Individual Entry Fee',
-                      style: TextStyle(
-                        color: Colors.white60,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    const EntryFeeCard(playerShare: '₹0', total: '₹0'),
-                    const SizedBox(height: 18),
-                    const WarningNoticeBanner(
-                      message:
-                          "The captain must approve your request before you're confirmed on the roster.",
-                    ),
-                  ],
+              const SizedBox(height: 12),
+              if (!owned && id != null)
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.amberAccent,
+                    foregroundColor: Colors.black,
+                    disabledForegroundColor: Colors.white70,
+                  ),
+                  onPressed: busy || action != 'Join Team'
+                      ? null
+                      : () => join(id),
+                  child: Text(action),
                 ),
-              ),
-              Consumer<HomeProvider>(
-                builder: (context, homeProvider, child) {
-                  final bool apiHasRequested = team['join_request']?['request_sent'] == true;
-                  final hasRequested = apiHasRequested || homeProvider.hasRequestedToJoin(
-                    team['id'] ?? -1,
-                  );
-
-                  if (hasRequested) {
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                      child: Container(
-                        width: double.infinity,
-                        height: 54,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: AppColors.glassFillLighter,
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(color: AppColors.glassBorder),
-                        ),
-                        child: const Text(
-                          'Request Sent',
-                          style: TextStyle(
-                            color: Colors.white60,
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                    child: GestureDetector(
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => JoinTeamPaymentScreen(team: team),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        width: double.infinity,
-                        height: 54,
-                        decoration: BoxDecoration(
-                          gradient: AppColors.bannerGradient,
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(
-                                0xFFFF7A1E,
-                              ).withValues(alpha: 0.45),
-                              blurRadius: 22,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'Join Team',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            SizedBox(width: 8),
-                            Icon(
-                              Icons.arrow_forward_rounded,
-                              color: Colors.white,
-                              size: 18,
-                            ),
-                          ],
-                        ),
-                      ),
+              if (busy) const LinearProgressIndicator(),
+              if (owned)
+                FilledButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => InvitePlayerScreen(team: team),
                     ),
-                  );
-                },
-              ),
+                  ),
+                  child: const Text('Find players'),
+                ),
             ],
           ),
         ),

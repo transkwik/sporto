@@ -1,6 +1,7 @@
+import 'package:sporto/screens/referees/providers/referee_booking_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
@@ -41,7 +42,9 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchRefereeDetails();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchRefereeDetails();
+    });
   }
 
   Future<void> _fetchRefereeDetails() async {
@@ -56,31 +59,41 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final payload = baseDraft.copyWith(autoMatch: false).toBookingPayload();
-      final res = await UserApis().getRefereeDetail(_official.id, payload);
-      if (!mounted) return;
-
-      if (res is Map && res['success'] == true && res['data'] is Map) {
-        final parsed = RefereeOfficial.tryParse(
-          res['data'],
-          fallbackSport: baseDraft.sport,
-        );
-        if (parsed != null) {
-          setState(() {
-            _official = parsed;
-            _isLoading = false;
-          });
-          return;
-        }
+      final result = await context.read<RefereeBookingProvider>().readOfficial(
+        _official.id,
+        baseDraft,
+      );
+      if (mounted) {
+        setState(() {
+          _official = result;
+          _isLoading = false;
+        });
       }
-      setState(() => _isLoading = false);
-    } catch (_) {
+    } on FormatException catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          action: SnackBarAction(
+            label: 'Retry',
+            onPressed: () {
+              if (mounted) _fetchRefereeDetails();
+            },
+          ),
+        ),
+      );
     }
   }
 
   void _bookReferee() {
+    if (_isLoading) return;
+    if (_official.available == false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This referee is unavailable.')),
+      );
+      return;
+    }
     final base = _bookingDraft;
     final next = base.copyWith(
       autoMatch: false,
@@ -185,7 +198,7 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
                                         ),
                                         TextSpan(
                                           text:
-                                              '  •  ${official.experienceYears} yrs  •  ${official.level}',
+                                              '  •  ${official.experienceYears ?? '—'} yrs  •  ${official.level}',
                                           style: GoogleFonts.quicksand(
                                             color: Colors.white54,
                                             fontSize: 12.5,
@@ -203,7 +216,7 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
                                   width: 7,
                                   height: 7,
                                   decoration: BoxDecoration(
-                                    color: official.available
+                                    color: official.available == true
                                         ? _mint
                                         : Colors.white38,
                                     shape: BoxShape.circle,
@@ -211,9 +224,9 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
                                 ),
                                 const SizedBox(width: 5),
                                 Text(
-                                  official.available ? 'Available' : 'Busy',
+                                  official.availabilityLabel,
                                   style: GoogleFonts.quicksand(
-                                    color: official.available
+                                    color: official.available == true
                                         ? _mint
                                         : Colors.white38,
                                     fontSize: 12,
@@ -236,13 +249,13 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
                               iconColor: const Color(0xFFE3A93D),
                               value: official.ratingDisplayLabel,
                               label:
-                                  '${official.reviewCount} ${official.reviewCount == 1 ? 'review' : 'reviews'}',
+                                  '${official.reviewCount ?? '—'} ${official.reviewCount == 1 ? 'review' : 'reviews'}',
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: _StatBox(
-                              value: '${official.matches}',
+                              value: '${official.matches ?? '—'}',
                               label: 'Matches',
                             ),
                           ),
@@ -356,7 +369,7 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
                             ),
                           ),
                           Text(
-                            '(${official.reviewCount})',
+                            '(${official.reviewCount ?? '—'})',
                             style: GoogleFonts.quicksand(
                               color: Colors.white54,
                               fontSize: 13,
@@ -574,10 +587,7 @@ class _StatBox extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.quicksand(
-              color: Colors.white54,
-              fontSize: 11.5,
-            ),
+            style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 11.5),
           ),
         ],
       ),
@@ -586,11 +596,7 @@ class _StatBox extends StatelessWidget {
 }
 
 class _PriceRow extends StatelessWidget {
-  const _PriceRow(
-    this.label,
-    this.value, {
-    this.valueColor = Colors.white,
-  });
+  const _PriceRow(this.label, this.value, {this.valueColor = Colors.white});
 
   final String label;
   final String value;

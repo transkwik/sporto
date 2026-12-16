@@ -1,6 +1,7 @@
+import '../home/providers/home_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/globalefunction/global_functions.dart';
 import '../../core/widgets/glass_back_button.dart';
@@ -31,7 +32,9 @@ class _AddPlayersScreenState extends State<AddPlayersScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchPlayers();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchPlayers();
+    });
   }
 
   Future<void> _fetchPlayers() async {
@@ -40,7 +43,7 @@ class _AddPlayersScreenState extends State<AddPlayersScreen> {
 
     setState(() => _isFetching = true);
     try {
-      final response = await UserApis().getTeamPlayers(teamId);
+      final response = await context.read<HomeProvider>().teamPlayers(teamId);
       if (response != null && response['success'] == true) {
         final List<dynamic> data = response['data'] ?? [];
         setState(() {
@@ -123,11 +126,14 @@ class _AddPlayersScreenState extends State<AddPlayersScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final response = await UserApis().inviteTeamPlayer(teamId, {
-        "mobile_number": phone,
-        "country_code": "+91",
-        "name": name, // passing just in case backend uses it for unregistered
-      });
+      final response = await context.read<HomeProvider>().inviteTeamPlayer(
+        teamId,
+        {
+          "mobile_number": phone,
+          "country_code": "+91",
+          "name": name, // passing just in case backend uses it for unregistered
+        },
+      );
 
       if (response != null && response['success'] == true) {
         if (mounted) {
@@ -165,7 +171,10 @@ class _AddPlayersScreenState extends State<AddPlayersScreen> {
       widget.team['player_count'] = _players.length;
     });
     try {
-      final response = await UserApis().removeTeamPlayer(teamId, playerId);
+      final response = await context.read<HomeProvider>().removeTeamPlayer(
+        teamId,
+        playerId,
+      );
       if (response != null && response['success'] == true) {
         await _fetchPlayers();
         if (mounted) {

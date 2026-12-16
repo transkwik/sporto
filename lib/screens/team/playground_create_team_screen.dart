@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/globalefunction/global_functions.dart';
 import '../../core/widgets/glass_back_button.dart';
@@ -18,18 +17,17 @@ import 'widgets/remove_player_dialog.dart';
 /// Form for building out a team's squad: name, logo, and players
 /// reference design.
 class PlaygroundCreateTeamScreen extends StatefulWidget {
-  const PlaygroundCreateTeamScreen({
-    super.key,
-    this.initialTeamName,
-  });
+  const PlaygroundCreateTeamScreen({super.key, this.initialTeamName});
 
   final String? initialTeamName;
 
   @override
-  State<PlaygroundCreateTeamScreen> createState() => _PlaygroundCreateTeamScreenState();
+  State<PlaygroundCreateTeamScreen> createState() =>
+      _PlaygroundCreateTeamScreenState();
 }
 
-class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen> {
+class _PlaygroundCreateTeamScreenState
+    extends State<PlaygroundCreateTeamScreen> {
   late final TextEditingController _teamNameController = TextEditingController(
     text: widget.initialTeamName ?? '',
   );
@@ -75,12 +73,14 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
       });
     });
 
-    _fetchSports();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchSports();
+    });
   }
 
   Future<void> _fetchSports() async {
     try {
-      final res = await UserApis().getSports();
+      final res = await context.read<HomeProvider>().teamSports();
       if (res != null && res['success'] == true && res['data'] is List) {
         if (mounted) {
           setState(() {
@@ -108,10 +108,13 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
       maxHeight: 800,
     );
 
-    if (pickedFile != null) {
+    if (pickedFile != null && mounted) {
       setState(() => _isUploadingLogo = true);
       try {
-        final res = await UserApis().uploadProfileImage(pickedFile.path);
+        final res = await context.read<HomeProvider>().uploadTeamLogo(
+          pickedFile.path,
+        );
+        if (!mounted) return;
         if (res != null && res['success'] == true) {
           setState(() {
             _uploadedLogoUrl = res['data']['url'];
@@ -161,11 +164,10 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
             ),
           );
           try {
-            final res = await UserApis().inviteTeamPlayer(_createdTeamId!, {
-              "name": name,
-              "mobile_number": phone,
-              "country_code": "+91",
-            });
+            final res = await context.read<HomeProvider>().inviteTeamPlayer(
+              _createdTeamId!,
+              {"name": name, "mobile_number": phone, "country_code": "+91"},
+            );
             if (mounted) Navigator.pop(context); // close loader
             if (res != null && res['success'] == true) {
               setState(
@@ -269,6 +271,8 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
 
   Future<void> _handleCreateTeam() async {
     if (!_isTeamReady) return;
+    final sportId = int.tryParse('${_selectedSport?['id']}');
+    if (sportId == null || sportId <= 0) return;
 
     final provider = Provider.of<HomeProvider>(context, listen: false);
 
@@ -281,14 +285,14 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
     );
 
     final params = {
-      "sport_id": _selectedSport?['id'] ?? 1,
+      "sport_id": sportId,
       "team_name": _teamNameController.text.trim(),
       "visibility": 1,
       if (_uploadedLogoPath != null) "team_logo_path": _uploadedLogoPath,
     };
 
     final response = await provider.createTeam(params);
-    final teamId = response?['data']?['id'] as int?;
+    final teamId = int.tryParse('${response?['data']?['id']}');
 
     if (teamId == null) {
       if (mounted) {
@@ -311,13 +315,14 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
                 "country_code": "+91",
                 "name": p.name,
               };
-            }).toList();
+            })
+            .toList();
 
         if (playersPayload.isNotEmpty) {
-          await UserApis().inviteTeamPlayersList(teamId, playersPayload);
+          await provider.inviteTeamPlayersList(teamId, playersPayload);
         }
       } catch (e) {
-        debugPrint('Failed to send player invitations: $e');
+        // Team creation already succeeded. Allow retry from the roster.
       }
     }
 
@@ -695,12 +700,8 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
                     height: 54,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      gradient: _isTeamReady
-                          ? AppColors.bannerGradient
-                          : null,
-                      color: _isTeamReady
-                          ? null
-                          : AppColors.glassFillLighter,
+                      gradient: _isTeamReady ? AppColors.bannerGradient : null,
+                      color: _isTeamReady ? null : AppColors.glassFillLighter,
                       borderRadius: BorderRadius.circular(16),
                       border: _isTeamReady
                           ? null
@@ -720,9 +721,7 @@ class _PlaygroundCreateTeamScreenState extends State<PlaygroundCreateTeamScreen>
                     child: Text(
                       'Save Team',
                       style: GoogleFonts.quicksand(
-                        color: _isTeamReady
-                            ? Colors.white
-                            : Colors.white38,
+                        color: _isTeamReady ? Colors.white : Colors.white38,
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
                       ),

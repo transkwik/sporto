@@ -1,8 +1,8 @@
-import 'dart:developer';
+import 'package:sporto/screens/referees/providers/referee_booking_provider.dart';
+import 'package:provider/provider.dart';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
@@ -21,17 +21,14 @@ class LastAssignedRefereesScreen extends StatefulWidget {
 
 class _LastAssignedRefereesScreenState
     extends State<LastAssignedRefereesScreen> {
-  static const int _perPage = 20;
-
   final ScrollController _scrollController = ScrollController();
-  final List<LastAssignedReferee> _items = [];
-  int _page = 0;
-  int? _total;
-  bool _hasMore = true;
-  bool _loading = false;
-  bool _loaded = false;
-  String? _error;
-
+  late final _results = context.read<RefereeBookingProvider>().assigned();
+  List<LastAssignedReferee> get _items => _results.items;
+  int? get _total => _results.total;
+  bool get _hasMore => _results.hasMore;
+  bool get _loading => _results.loading;
+  bool get _loaded => _results.loaded;
+  String? get _error => _results.error;
   @override
   void initState() {
     super.initState();
@@ -40,7 +37,9 @@ class _LastAssignedRefereesScreenState
       final pos = _scrollController.position;
       if (pos.pixels >= pos.maxScrollExtent - 200) _load();
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load(refresh: true));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load(refresh: true);
+    });
   }
 
   @override
@@ -49,75 +48,11 @@ class _LastAssignedRefereesScreenState
     super.dispose();
   }
 
-  static int _toInt(dynamic v, int fallback) =>
-      int.tryParse(v?.toString() ?? '') ?? fallback;
-
-  Future<void> _load({bool refresh = false}) async {
-    if (_loading) return;
-    if (!refresh && (!_hasMore || !_loaded)) return;
-
-    setState(() {
-      _loading = true;
-      if (refresh) _error = null;
-    });
-    final nextPage = refresh ? 1 : _page + 1;
-
-    try {
-      final response = await UserApis().getLastAssignedReferees(
-        page: nextPage,
-        perPage: _perPage,
-      );
-      if (!mounted) return;
-
-      if (response is! Map || response['success'] != true) {
-        final msg = response is Map
-            ? (response['message'] ?? response['error'])?.toString()
-            : null;
-        setState(() {
-          _error = (msg != null && msg.trim().isNotEmpty)
-              ? msg.trim()
-              : 'Could not load referees. Please try again.';
-          _loading = false;
-          _loaded = true;
-        });
-        return;
-      }
-
-      final data = response['data'] is Map
-          ? Map<String, dynamic>.from(response['data'] as Map)
-          : <String, dynamic>{};
-      final rawList = data['data'] is List ? data['data'] as List : const [];
-      final parsed = rawList
-          .map(LastAssignedReferee.tryParse)
-          .whereType<LastAssignedReferee>()
-          .toList();
-      final currentPage = _toInt(data['current_page'], nextPage);
-      final lastPage = _toInt(data['last_page'], currentPage);
-
-      setState(() {
-        if (refresh) _items.clear();
-        final ids = _items.map((e) => e.assignmentId).toSet();
-        _items.addAll(parsed.where((e) => ids.add(e.assignmentId)));
-        _page = currentPage;
-        _total = int.tryParse(data['total']?.toString() ?? '');
-        _hasMore = data['next_page_url'] != null && currentPage < lastPage;
-        _error = null;
-        _loading = false;
-        _loaded = true;
-      });
-    } catch (e) {
-      log('Last assigned error: $e', name: 'LAST_ASSIGNED');
-      if (!mounted) return;
-      setState(() {
-        _error = 'Could not load referees. Please try again.';
-        _loading = false;
-        _loaded = true;
-      });
-    }
-  }
-
+  Future<void> _load({bool refresh = false}) =>
+      _results.fetch(isRefresh: refresh);
   @override
   Widget build(BuildContext context) {
+    context.watch<RefereeBookingProvider>();
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
@@ -210,9 +145,7 @@ class _LastAssignedRefereesScreenState
         physics: const AlwaysScrollableScrollPhysics(),
         children: const [
           SizedBox(height: 140),
-          Center(
-            child: CircularProgressIndicator(color: AppColors.mintGreen),
-          ),
+          Center(child: CircularProgressIndicator(color: AppColors.mintGreen)),
         ],
       );
     }
@@ -284,4 +217,3 @@ class _LastAssignedRefereesScreenState
     );
   }
 }
-

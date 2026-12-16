@@ -1,6 +1,7 @@
+import 'package:sporto/screens/referees/providers/referee_booking_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
@@ -25,21 +26,22 @@ class _RefereeChooseListScreenState extends State<RefereeChooseListScreen> {
   static const _sorts = ['Best Match', 'Top Rated', 'Closest', 'Lowest Price'];
 
   final ScrollController _scrollController = ScrollController();
-  final List<RefereeOfficial> _items = <RefereeOfficial>[];
-
   int _sort = 0;
-  int _currentPage = 0;
-  bool _hasMore = true;
-  bool _isInitialLoading = true;
-  bool _isLoadingMore = false;
-  String? _error;
-  int? _totalCount;
-
+  late final _results = context.read<RefereeBookingProvider>().officials(
+    widget.draft,
+  );
+  List<RefereeOfficial> get _items => _results.items;
+  bool get _isInitialLoading => !_results.loaded || _results.isLoading;
+  bool get _isLoadingMore => _results.isFetchingMore;
+  String? get _error => _results.error;
+  int? get _totalCount => _results.total;
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    _fetchPage(reset: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchPage(reset: true);
+    });
   }
 
   @override
@@ -58,101 +60,8 @@ class _RefereeChooseListScreenState extends State<RefereeChooseListScreen> {
     }
   }
 
-  Future<void> _fetchPage({bool reset = false}) async {
-    if (reset) {
-      setState(() {
-        _isInitialLoading = true;
-        _isLoadingMore = false;
-        _error = null;
-        _currentPage = 0;
-        _hasMore = true;
-      });
-    } else {
-      if (_isInitialLoading || _isLoadingMore || !_hasMore) return;
-      setState(() => _isLoadingMore = true);
-    }
-
-    final nextPage = _currentPage + 1;
-    try {
-      final payload = widget.draft.copyWith(autoMatch: false).toBookingPayload();
-      final res = await UserApis().getAvailableReferees(
-        payload,
-        page: nextPage,
-      );
-      if (!mounted) return;
-
-      if (res is! Map || res['success'] != true || res['data'] is! Map) {
-        String? msg;
-        if (res is Map) {
-          final errors = res['errors'];
-          if (errors is Map && errors.values.isNotEmpty) {
-            final first = errors.values.first;
-            if (first is List && first.isNotEmpty) {
-              msg = first.first?.toString();
-            } else if (first != null) {
-              msg = first.toString();
-            }
-          }
-          msg ??= (res['message'] ?? res['error'])?.toString();
-        }
-        setState(() {
-          _isInitialLoading = false;
-          _isLoadingMore = false;
-          if (reset) {
-            _error = msg?.trim().isNotEmpty == true
-                ? msg!.trim()
-                : 'Could not load available referees.';
-          }
-        });
-        return;
-      }
-
-      final pageMap = Map<String, dynamic>.from(res['data'] as Map);
-      final rawList = pageMap['data'];
-      final parsed = <RefereeOfficial>[];
-      if (rawList is List) {
-        for (final item in rawList) {
-          final official = RefereeOfficial.tryParse(
-            item,
-            fallbackSport: widget.draft.sport,
-          );
-          if (official != null) parsed.add(official);
-        }
-      }
-
-      final currentPage =
-          int.tryParse(pageMap['current_page']?.toString() ?? '') ?? nextPage;
-      final lastPage =
-          int.tryParse(pageMap['last_page']?.toString() ?? '') ?? currentPage;
-      final nextUrl = pageMap['next_page_url']?.toString();
-      final total = int.tryParse(pageMap['total']?.toString() ?? '');
-
-      setState(() {
-        if (reset) _items.clear();
-        final existingIds = _items.map((e) => e.id).toSet();
-        for (final o in parsed) {
-          if (existingIds.add(o.id)) _items.add(o);
-        }
-        _currentPage = currentPage;
-        _totalCount = total ?? _items.length;
-        _hasMore =
-            currentPage < lastPage ||
-            (nextUrl != null && nextUrl.isNotEmpty && nextUrl != 'null');
-        _isInitialLoading = false;
-        _isLoadingMore = false;
-        _error = null;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isInitialLoading = false;
-        _isLoadingMore = false;
-        if (reset) {
-          _error = 'Could not load available referees. Tap to retry.';
-        }
-      });
-    }
-  }
+  Future<void> _fetchPage({bool reset = false}) =>
+      _results.fetch(isRefresh: reset);
 
   List<RefereeOfficial> get _sortedOfficials {
     final list = List<RefereeOfficial>.from(_items);
@@ -168,8 +77,10 @@ class _RefereeChooseListScreenState extends State<RefereeChooseListScreen> {
     switch (_sort) {
       case 1:
         list.sort((a, b) {
-          final r = b.rating.compareTo(a.rating);
-          return r != 0 ? r : b.experienceYears.compareTo(a.experienceYears);
+          final r = (b.rating ?? -1).compareTo(a.rating ?? -1);
+          return r != 0
+              ? r
+              : (b.experienceYears ?? -1).compareTo(a.experienceYears ?? -1);
         });
       case 2:
         list.sort((a, b) => distOrMax(a).compareTo(distOrMax(b)));
@@ -178,10 +89,14 @@ class _RefereeChooseListScreenState extends State<RefereeChooseListScreen> {
       default:
         // Best match: available first, then rating, then experience, then distance.
         list.sort((a, b) {
-          if (a.available != b.available) return a.available ? -1 : 1;
-          final r = b.rating.compareTo(a.rating);
+          if ((a.available == true) != (b.available == true)) {
+            return a.available == true ? -1 : 1;
+          }
+          final r = (b.rating ?? -1).compareTo(a.rating ?? -1);
           if (r != 0) return r;
-          final exp = b.experienceYears.compareTo(a.experienceYears);
+          final exp = (b.experienceYears ?? -1).compareTo(
+            a.experienceYears ?? -1,
+          );
           if (exp != 0) return exp;
           return distOrMax(a).compareTo(distOrMax(b));
         });
@@ -191,6 +106,7 @@ class _RefereeChooseListScreenState extends State<RefereeChooseListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<RefereeBookingProvider>();
     final officials = _sortedOfficials;
     return Scaffold(
       backgroundColor: _pageBg,

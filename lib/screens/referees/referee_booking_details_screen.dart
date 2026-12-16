@@ -1,9 +1,14 @@
-import 'dart:developer';
+import 'package:sporto/screens/referees/providers/referee_booking_provider.dart';
+import 'package:provider/provider.dart';
+import 'dart:async';
+import '../../models/booking_service.dart';
+import '../../core/widgets/referee_otp.dart';
+import 'booking_history.dart';
+import 'referee_payment_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
@@ -26,12 +31,13 @@ class RefereeBookingDetailsScreen extends StatefulWidget {
 }
 
 class _RefereeBookingDetailsScreenState
-    extends State<RefereeBookingDetailsScreen> {
+    extends State<RefereeBookingDetailsScreen>
+    with WidgetsBindingObserver {
   static const _pageBg = Color(0xFF0B0D12);
   static const _mint = Color(0xFF3DDC97);
   static const _gold = Color(0xFFE3A93D);
   static const _blue = Color(0xFF4EB4E8);
-  static const _skyBtn = Color(0xFF5CC4F5);
+
   static const _pink = Color(0xFFE056C1);
   static const _red = Color(0xFFE35A4A);
   static const _orange = Color(0xFFFF8A4C);
@@ -40,72 +46,177 @@ class _RefereeBookingDetailsScreenState
   RefereeBookingReceipt? _booking;
   bool _loading = false;
   String? _error;
-  bool _showSessionOtp = false;
+  BookingSession? _session;
+  String? _sessionError;
+  bool _busy = false;
+  Timer? _timer;
+  int _ticks = 0;
+  int? _previousSeconds;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _booking = widget.initialBooking;
-    if (_booking?.sessionOtp != null) {
-      _showSessionOtp = true;
-    }
-    _fetchBookingDetails();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchBookingDetails();
+    });
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted ||
+          _busy ||
+          _loading ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      final session = _session;
+      if (session == null || !session.open) return;
+      setState(() {});
+      final cutoff = (_previousSeconds ?? 0) > 0 && session.remaining == 0;
+      _previousSeconds = session.remaining;
+      if (++_ticks >= 15 || cutoff) {
+        _fetchBookingDetails();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_busy) _fetchBookingDetails();
   }
 
   Future<void> _fetchBookingDetails() async {
-    if (_loading) return;
+    if (_loading || !mounted) return;
     setState(() {
       _loading = true;
       _error = null;
     });
-
     try {
-      final res = await UserApis().getRefereeBookingDetail(widget.bookingId);
-      if (!mounted) return;
-
-      if (res is Map && res['success'] == true && res['data'] is Map) {
-        final parsed = RefereeBookingReceipt.fromJson(
-          Map<String, dynamic>.from(res['data'] as Map),
-          serverMessage: res['message']?.toString(),
-        );
-        setState(() {
-          _booking = parsed;
-          if (parsed.sessionOtp != null) {
-            _showSessionOtp = true;
-          }
-          _loading = false;
-          _error = null;
-        });
-        return;
-      }
-
-      String? msg;
-      if (res is Map) {
-        msg = (res['message'] ?? res['error'])?.toString().trim();
-      }
-      setState(() {
-        _loading = false;
-        if (_booking == null) {
-          _error = (msg != null && msg.isNotEmpty)
-              ? msg
-              : 'Could not load booking details.';
-        }
-      });
-    } catch (e) {
-      log('Booking detail error: $e', name: 'REFEREE_BOOKING_DETAIL');
+      final provider = context.read<RefereeBookingProvider>();
+      final (b, session, problem) = await provider.details(widget.bookingId);
       if (!mounted) return;
       setState(() {
-        _loading = false;
-        if (_booking == null) {
-          _error = 'Could not load booking details. Tap to retry.';
+        _booking = b;
+        if (problem == null ||
+            b.sessionStartedAt != null && _session?.unstarted == true ||
+            b.sessionStatus != null && b.sessionStatus != _session?.state ||
+            b.bookingStatus != _session?.status) {
+          _session = session;
         }
+        _sessionError = problem;
+        _ticks = 0;
+        _previousSeconds = _session?.remaining;
       });
+    } on FormatException catch (e) {
+      if (mounted) {
+        _ticks = 0;
+        if (_booking == null) {
+          setState(() => _error = e.message);
+        } else {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(e.message),
+                action: SnackBarAction(
+                  label: 'Retry',
+                  onPressed: () {
+                    if (mounted) _fetchBookingDetails();
+                  },
+                ),
+              ),
+            );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _change(bool end) async {
+    if (_busy || _loading) return;
+    final id = widget.bookingId;
+    final title = end ? 'End session' : 'Cancel booking';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$title #$id?'),
+        content: Text(
+          end
+              ? 'This ends only this session. Unused time is not refunded.'
+              : 'This applies only to this booking. Refunds will appear once recorded.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Go back'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(title),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final provider = context.read<RefereeBookingProvider>();
+      if (end) {
+        await provider.endBookingSession(id);
+      } else {
+        await provider.cancelBooking(id);
+      }
+      if (!mounted) return;
+      await _fetchBookingDetails();
+    } on FormatException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+        await _fetchBookingDetails();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _visit(Widget page) async {
+    if (_busy || _loading) return;
+    setState(() => _busy = true);
+    final result = await Navigator.push<Object?>(
+      context,
+      MaterialPageRoute(builder: (_) => page),
+    );
+    if (!mounted) return;
+    if (result is RefereeBookingReceipt) {
+      await _fetchBookingDetails();
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => RefereeBookingDetailsScreen(
+            bookingId: result.id,
+            initialBooking: result,
+          ),
+        ),
+      );
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _fetchBookingDetails();
   }
 
   String _titleCaseStatus(String? raw) {
     final s = (raw ?? '').trim();
-    if (s.isEmpty) return 'No data';
+    if (s.isEmpty) return 'Unavailable';
     if (s.contains(' ') || s != s.toUpperCase()) return s;
     return s
         .split('_')
@@ -170,7 +281,7 @@ class _RefereeBookingDetailsScreenState
     if (b.venueName != null && b.venueName!.trim().isNotEmpty) {
       return b.venueName!.trim();
     }
-    return 'No data';
+    return 'Unavailable';
   }
 
   Future<void> _openInMaps(RefereeBookingReceipt b) async {
@@ -189,27 +300,6 @@ class _RefereeBookingDetailsScreenState
       );
     }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
-
-  /// Extend Booking is hidden for cancelled, expired, or completed bookings,
-  /// and visible for all other booking statuses.
-  bool _canExtendBooking(RefereeBookingReceipt b) {
-    final s = '${b.bookingStatus} ${b.displayStatus ?? ''}'.toUpperCase();
-    if (s.contains('CANCEL') ||
-        s.contains('EXPIRED') ||
-        s.contains('COMPLETED')) {
-      return false;
-    }
-    return true;
-  }
-
-  Future<void> _openExtendBooking(RefereeBookingReceipt b) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => RefereeExtendBookingScreen(booking: b),
-      ),
-    );
-    if (mounted) _fetchBookingDetails();
   }
 
   @override
@@ -272,9 +362,7 @@ class _RefereeBookingDetailsScreenState
         physics: const AlwaysScrollableScrollPhysics(),
         children: const [
           SizedBox(height: 180),
-          Center(
-            child: CircularProgressIndicator(color: _mint),
-          ),
+          Center(child: CircularProgressIndicator(color: _mint)),
         ],
       );
     }
@@ -333,13 +421,14 @@ class _RefereeBookingDetailsScreenState
     final statusLabel = _titleCaseStatus(b.displayStatus ?? b.bookingStatus);
     final hasRefereeName =
         (b.refereeName ?? b.selectedRefereeName)?.trim().isNotEmpty == true;
-    final refName = (b.refereeName ?? b.selectedRefereeName)?.trim() ??
-        (b.refereeAssignmentPending ? 'To Be Assigned' : 'No data');
+    final refName =
+        (b.refereeName ?? b.selectedRefereeName)?.trim() ??
+        (b.refereeAssignmentPending ? 'To Be Assigned' : 'Unavailable');
     final refPhoto = b.refereePhoto ?? b.selectedRefereePhoto;
-    final sport = b.sportName ?? 'No data';
+    final sport = b.sportName ?? 'Unavailable';
     final durationDisplay = b.bookingType?.toUpperCase() == 'DAILY'
         ? 'Full Day'
-        : (b.formattedDurationLabel ?? 'No data');
+        : (b.formattedDurationLabel ?? 'Unavailable');
     final locationDisplay = _bookingLocationText(b);
 
     return ListView(
@@ -436,7 +525,7 @@ class _RefereeBookingDetailsScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Schedule  •  ${b.bookingNumber.isNotEmpty ? b.bookingNumber : 'No data'}',
+                'Schedule  •  ${b.bookingNumber.isNotEmpty ? b.bookingNumber : 'Unavailable'}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.quicksand(
@@ -450,14 +539,14 @@ class _RefereeBookingDetailsScreenState
                 children: [
                   Expanded(
                     child: _ScheduleColumn(
-                      value: b.formattedDateLabel ?? 'No data',
+                      value: b.formattedDateLabel ?? 'Unavailable',
                       label: 'Date',
                       align: CrossAxisAlignment.start,
                     ),
                   ),
                   Expanded(
                     child: _ScheduleColumn(
-                      value: b.formattedStartTimeLabel ?? 'No data',
+                      value: b.formattedStartTimeLabel ?? 'Unavailable',
                       label: 'Start Time',
                       align: CrossAxisAlignment.center,
                     ),
@@ -476,65 +565,8 @@ class _RefereeBookingDetailsScreenState
         ),
         const SizedBox(height: 14),
 
-        // 3. Start Session OTP Card (shown when toggled or when sessionOtp exists)
-        if (_showSessionOtp) ...[
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0E1722),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFF3B8AC4), width: 1.2),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF3B8AC4).withValues(alpha: 0.16),
-                  blurRadius: 18,
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                Text(
-                  'Start Session OTP',
-                  style: GoogleFonts.quicksand(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Share this OTP with your referee to start the session.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.quicksand(
-                    color: Colors.white54,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  width: 210,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF152230),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    b.sessionOtp ?? 'No data',
-                    style: GoogleFonts.quicksand(
-                      color: _skyBtn,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 3,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-        ],
-
+        _servicePanel(b),
+        const SizedBox(height: 14),
         // 4. Venue / Tournament + Booking Location Two-Tone Card
         Container(
           decoration: BoxDecoration(
@@ -565,7 +597,7 @@ class _RefereeBookingDetailsScreenState
                         ),
                         const Spacer(),
                         Text(
-                          b.formattedDateLabel ?? 'No data',
+                          b.formattedDateLabel ?? 'Unavailable',
                           style: GoogleFonts.quicksand(
                             color: Colors.white54,
                             fontSize: 12,
@@ -576,7 +608,7 @@ class _RefereeBookingDetailsScreenState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      b.venueName ?? 'No data',
+                      b.venueName ?? 'Unavailable',
                       style: GoogleFonts.quicksand(
                         color: Colors.white,
                         fontSize: 16,
@@ -593,7 +625,7 @@ class _RefereeBookingDetailsScreenState
                         ),
                         children: [
                           TextSpan(
-                            text: b.teamName ?? 'No data',
+                            text: b.teamName ?? 'Unavailable',
                             style: GoogleFonts.quicksand(
                               color: _mint,
                               fontSize: 12.5,
@@ -702,15 +734,9 @@ class _RefereeBookingDetailsScreenState
                 valueColor: _paymentStatusColor(b.paymentStatus),
               ),
               const SizedBox(height: 8),
-              _DetailRow(
-                label: 'Referee Fee',
-                value: b.refereeFeeLabel,
-              ),
+              _DetailRow(label: 'Referee Fee', value: b.refereeFeeLabel),
               const SizedBox(height: 8),
-              _DetailRow(
-                label: 'Platform Fee',
-                value: b.platformFeeLabel,
-              ),
+              _DetailRow(label: 'Platform Fee', value: b.platformFeeLabel),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 10),
                 child: Divider(color: Color(0xFF2A3140), height: 1),
@@ -718,7 +744,7 @@ class _RefereeBookingDetailsScreenState
               Row(
                 children: [
                   Text(
-                    'Total Paid',
+                    'Booking total',
                     style: GoogleFonts.quicksand(
                       color: Colors.white,
                       fontSize: 15,
@@ -740,173 +766,183 @@ class _RefereeBookingDetailsScreenState
           ),
         ),
 
-        // 6. Action Buttons (hidden for cancelled, expired, or completed)
-        if (_canExtendBooking(b)) ...[
-          const SizedBox(height: 22),
-          if (!_showSessionOtp) ...[
-            Center(
-              child: GestureDetector(
-                onTap: () => setState(() => _showSessionOtp = true),
-                child: Container(
-                  width: 240,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: _skyBtn,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _skyBtn.withValues(alpha: 0.35),
-                        blurRadius: 20,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    'Start Session',
-                    style: GoogleFonts.quicksand(
-                      color: Colors.black,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Center(
-              child: GestureDetector(
-                onTap: () => _openExtendBooking(b),
-                child: Container(
-                  width: 240,
-                  height: 46,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1A1414),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF4A251D)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(
-                        Icons.timer_outlined,
-                        color: Color(0xFFE3654A),
-                        size: 17,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Extend Booking',
-                        style: GoogleFonts.quicksand(
-                          color: const Color(0xFFE3654A),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Center(
-              child: GestureDetector(
-                onTap: () {},
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1C222B),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF2C3542)),
-                  ),
-                  child: Text(
-                    'Cancel Booking',
-                    style: GoogleFonts.quicksand(
-                      color: Colors.white60,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ] else
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                GestureDetector(
-                  onTap: () {},
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1C222B),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF2C3542)),
-                    ),
-                    child: Text(
-                      'Cancel Booking',
-                      style: GoogleFonts.quicksand(
-                        color: Colors.white60,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                GestureDetector(
-                  onTap: () => _openExtendBooking(b),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1A1414),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF4A251D)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.timer_outlined,
-                          color: Color(0xFFE3654A),
-                          size: 16,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Extend Booking',
-                          style: GoogleFonts.quicksand(
-                            color: const Color(0xFFE3654A),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-        ],
+        const SizedBox(height: 12),
+        _financials(b),
+        TextButton(
+          onPressed: () => _visit(PaymentHistory(booking: b)),
+          child: const Text(
+            'Payment history',
+            style: TextStyle(color: Colors.lightBlueAccent),
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _line(String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Text(
+      value,
+      style: const TextStyle(color: Colors.white70, height: 1.4),
+    ),
+  );
+  Widget _financials(RefereeBookingReceipt b) {
+    final d = b.serviceData;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (amount(d['expected_referee_fee'], b.currency) != null)
+          _line(
+            'Expected referee fee · ${amount(d['expected_referee_fee'], b.currency)}',
+          ),
+        if (field(b.earningStatus) != null)
+          _line('Earnings · ${human(b.earningStatus)}'),
+        if (amount(d['actual_earning_amount'], b.currency) != null)
+          _line(
+            'Recorded earnings · ${amount(d['actual_earning_amount'], b.currency)}',
+          ),
+        if (b.earningWalletTransactionId != null)
+          _line('Earning wallet transaction #${b.earningWalletTransactionId}'),
+        if (b.earningRecordId != null)
+          _line('Earning record #${b.earningRecordId}'),
+        if (b.refereeWalletCreditLabel != null)
+          _line(
+            'Settled referee wallet credit · ${b.refereeWalletCreditLabel}',
+          ),
+        if (b.cancellationReason != null) _line(b.cancellationReason!),
+        if (obj(d['refund']).isNotEmpty)
+          _line(refundLabel(obj(d['refund']), b.timezone)),
+      ],
+    );
+  }
+
+  Widget _servicePanel(RefereeBookingReceipt b) {
+    final session = _session;
+    final d = session?.data ?? b.serviceData;
+    final left = session?.remaining;
+    final enabled = !_busy && !_loading;
+    final child = b.extensionOfBookingId != null;
+    final active = b.group.active;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${child ? 'Extension' : 'Booking'} #${b.id}',
+            style: const TextStyle(color: _mint, fontWeight: FontWeight.bold),
+          ),
+          if (b.formattedScheduledWindow != null)
+            _line('${b.formattedScheduledWindow} · ${b.timezone ?? 'UTC'}'),
+          if (b.bookingStatus == 'REQUESTED')
+            _line('Awaiting referee acceptance'),
+          if (b.bookingStatus == 'SEARCHING') _line('Finding a referee'),
+          if (_sessionError != null) ...[
+            _line(_sessionError!),
+            TextButton(
+              onPressed: enabled ? _fetchBookingDetails : null,
+              child: const Text('Refresh session'),
+            ),
+          ],
+          if (session != null && session.open && session.now == null)
+            _line('Server time unavailable. Refresh to check session actions.'),
+          if (field(d['session_status']) != null)
+            _line('Session · ${human(d['session_status'])}'),
+          if (field(d['start_authorization_method']) != null)
+            _line('Start · ${human(d['start_authorization_method'])}'),
+          for (final phase in ['started', 'ended'])
+            if (stamp(d['${phase}_at'] ?? d['session_${phase}_at']) != null)
+              _line(
+                'Session $phase · ${dateLabel(stamp(d['${phase}_at'] ?? d['session_${phase}_at']), b.timezone)}',
+              ),
+          if (left != null && session?.state == 'STARTED')
+            _line(
+              'Remaining · ${Duration(seconds: left).toString().split('.').first}',
+            ),
+          if (child && session?.unstarted == true && session?.open == true) ...[
+            _line('The referee starts this extension without another OTP.'),
+            if (stamp(d['extension_start_deadline_at']) != null)
+              _line(
+                'Start before ${dateLabel(stamp(d['extension_start_deadline_at']), b.timezone)}',
+              ),
+            if (d['extension_start_window_expired'] == true)
+              _line(
+                'Start window closed. Check payment history for refund updates.',
+              ),
+            if (d['extension_parent_service_completed'] == false)
+              _line('Waiting for the original service to complete.'),
+          ],
+          for (final k in [
+            'extension_start_review_reason',
+            'original_start_review_reason',
+          ])
+            if (field(d[k]) != null) _line('Under review · ${human(d[k])}'),
+          if (session?.canIssue == true && !_busy)
+            RefereeOtp(id: b.id, refresh: _fetchBookingDetails),
+          if (session?.canEnd == true && (active == null || active == b.id))
+            FilledButton(
+              onPressed: enabled ? () => _change(true) : null,
+              child: const Text('End session'),
+            ),
+          if (session?.canExtend(b.group) == true)
+            OutlinedButton(
+              onPressed: enabled
+                  ? () => _visit(RefereeExtendBookingScreen(booking: b))
+                  : null,
+              child: const Text(
+                'Extend booking',
+                style: TextStyle(color: Colors.orangeAccent),
+              ),
+            ),
+          if (b.payable &&
+              (session == null || session.status == 'PENDING_PAYMENT') &&
+              (!child ||
+                  b.scheduledStartAt != null && b.scheduledEndAt != null))
+            FilledButton(
+              onPressed: enabled
+                  ? () => _visit(
+                      RefereePaymentScreen(
+                        resume: true,
+                        draft: RefereeBookingDraft(
+                          sport: b.sportName ?? 'Sport',
+                          location: b.fullLocationLabel,
+                          booking: b,
+                          autoMatch: b.bookingMethod == 'QUICK',
+                          dateLabel: b.formattedDateLabel ?? '—',
+                          timeLabel: b.formattedStartTimeLabel ?? '—',
+                          durationLabel: b.formattedDurationLabel ?? '—',
+                        ),
+                      ),
+                    )
+                  : null,
+              child: Text('Review payment · ${b.totalAmountLabel}'),
+            )
+          else if (b.bookingStatus == 'PENDING_PAYMENT')
+            _line('Price or schedule unavailable. Pull down to refresh.'),
+          if (session?.canCancel == true)
+            TextButton(
+              onPressed: enabled ? () => _change(false) : null,
+              child: const Text(
+                'Cancel booking',
+                style: TextStyle(color: Colors.redAccent),
+              ),
+            ),
+          BookingLinks(
+            booking: b,
+            open: (id) => _visit(RefereeBookingDetailsScreen(bookingId: id)),
+          ),
+        ],
+      ),
     );
   }
 }
 
 class _BookingDetailAvatar extends StatelessWidget {
-  const _BookingDetailAvatar({
-    this.name,
-    this.photoUrl,
-    this.pending = false,
-  });
+  const _BookingDetailAvatar({this.name, this.photoUrl, this.pending = false});
 
   final String? name;
   final String? photoUrl;
@@ -996,10 +1032,7 @@ class _ScheduleColumn extends StatelessWidget {
         const SizedBox(height: 3),
         Text(
           label,
-          style: GoogleFonts.quicksand(
-            color: Colors.white54,
-            fontSize: 11.5,
-          ),
+          style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 11.5),
         ),
       ],
     );
@@ -1024,10 +1057,7 @@ class _DetailRow extends StatelessWidget {
       children: [
         Text(
           label,
-          style: GoogleFonts.quicksand(
-            color: Colors.white54,
-            fontSize: 13,
-          ),
+          style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 13),
         ),
         const SizedBox(width: 12),
         Expanded(

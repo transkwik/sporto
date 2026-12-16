@@ -1,4 +1,8 @@
+import '../../../core/providers/api_state.dart';
 import 'package:flutter/material.dart';
+import '../../playground/providers/marketplace_provider.dart'
+    show BrowseResults;
+import '../../playground/marketplace.dart' show Origin;
 import 'package:sporto/core/apiServices/user_api.dart';
 import 'package:sporto/core/apiServices/api_constants.dart';
 import 'package:sporto/models/team_invitation.dart';
@@ -35,13 +39,16 @@ class HomeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? _successMessage;
+  String? get successMessage => _successMessage;
   void clearMessages() {
+    _successMessage = null;
     _errorMessage = null;
     notifyListeners();
   }
 
   Future<void> fetchSports() async {
-    if (_sportsList.isNotEmpty) return; // Cache it
+    if (_sportsList.isNotEmpty || _isFetchingSports) return; // Cache it
 
     _setLoading(true);
     _isFetchingSports = true;
@@ -54,9 +61,24 @@ class HomeProvider extends ChangeNotifier {
       if (response != null && response['error'] != null) {
         _errorMessage = response['error'];
       } else if (response != null && response['success'] == true) {
-        _sportsList = response['data'] ?? [];
+        final data = response['data'];
+        if (data is! List) {
+          _errorMessage = 'Sports unavailable.';
+          return;
+        }
+        _sportsList = data
+            .whereType<Envelope>()
+            .where(
+              (row) =>
+                  (int.tryParse('${row['id']}') ?? 0) > 0 &&
+                  cleanText(row['name']) != null &&
+                  row['is_active'] != false &&
+                  row['is_active'] != 0,
+            )
+            .toList();
+        _successMessage = cleanText(response['message']);
       } else {
-        _errorMessage = response?['message'] ?? 'Failed to fetch sports.';
+        _errorMessage = responseError(response, 'Failed to fetch sports.');
       }
     } catch (e) {
       _errorMessage = 'An unexpected error occurred: $e';
@@ -141,7 +163,9 @@ class HomeProvider extends ChangeNotifier {
         _errorMessage = response?['message'] ?? 'Failed to fetch tournaments.';
       }
     } catch (e) {
-      if (request == _tournamentRequest) _errorMessage = 'An error occurred: $e';
+      if (request == _tournamentRequest) {
+        _errorMessage = 'An error occurred: $e';
+      }
     } finally {
       if (request == _tournamentRequest) {
         if (isRefresh) {
@@ -319,6 +343,9 @@ class HomeProvider extends ChangeNotifier {
   }
 
   // --- Available Teams (Playground) ---
+  String? _availableTeamsError;
+  String? get availableTeamsError => _availableTeamsError;
+  int _browseVersion = 0;
   bool _isFetchingAvailableTeams = false;
   bool get isFetchingAvailableTeams => _isFetchingAvailableTeams;
 
@@ -345,9 +372,10 @@ class HomeProvider extends ChangeNotifier {
     int? sportId,
     double? latitude,
     double? longitude,
-    String? role,
   }) async {
     if (isRefresh) {
+      _browseVersion++;
+      _isFetchingMoreAvailableTeams = false;
       _currentAvailableTeamsPage = 1;
       _setFetchingAvailableTeams(true);
       _availableTeamsList = [];
@@ -358,6 +386,8 @@ class HomeProvider extends ChangeNotifier {
       }
       _setFetchingMoreAvailableTeams(true);
     }
+    _availableTeamsError = null;
+    final version = _browseVersion;
     clearMessages();
 
     try {
@@ -367,54 +397,42 @@ class HomeProvider extends ChangeNotifier {
       };
 
       if (sportId != null) params['sport_id'] = sportId;
-      if (latitude != null) params['latitude'] = latitude;
-      if (longitude != null) params['longitude'] = longitude;
-      params['radius_km'] = 10;
-      if (role != null && role.isNotEmpty && role != 'All') {
-        params['player_role'] = role.toUpperCase().replaceAll(' ', '_');
-        // e.g. "Batter" -> "BATTER", "All Rounder" -> "ALL_ROUNDER"
+      if (latitude != null && longitude != null) {
+        params.addAll({'latitude': latitude, 'longitude': longitude});
       }
 
       final response = await UserApis().getAvailableTeams(params);
-
-      if (response != null && response['error'] != null) {
-        _errorMessage = response['error'];
-      } else if (response != null && response['success'] == true) {
-        final data = response['data'];
-        if (data != null) {
-          // Check if data is paginated or list
-          List<dynamic> newData = [];
-          if (data is List) {
-            newData = data;
-            if (response.containsKey('meta') && response['meta'] is Map) {
-              _lastAvailableTeamsPage = response['meta']['last_page'] ?? 1;
-            }
-          } else if (data is Map && data.containsKey('data')) {
-            newData = data['data'] ?? [];
-            _lastAvailableTeamsPage = data['last_page'] ?? 1;
-          }
-
-          final mappedData = newData
-              .map((e) => e as Map<String, dynamic>)
-              .toList();
-
-          if (isRefresh) {
-            _availableTeamsList = mappedData;
-          } else {
-            _availableTeamsList.addAll(mappedData);
-          }
-          _currentAvailableTeamsPage++;
-        }
-      } else {
-        _errorMessage =
-            response?['message'] ?? 'Failed to fetch available teams.';
+      if (version != _browseVersion) return;
+      final data = response['data'];
+      final list = data is Map ? data['data'] : data;
+      if (response['error'] != null ||
+          response['success'] != true ||
+          list is! List) {
+        _availableTeamsError = response['success'] != true
+            ? responseError(response, 'Could not load teams.')
+            : 'Could not load teams.';
+        return;
       }
-    } catch (e) {
-      _errorMessage = 'An error occurred: $e';
+      final meta = response['meta'] ?? data;
+      _lastAvailableTeamsPage = meta is Map
+          ? int.tryParse('${meta['last_page']}') ?? 1
+          : 1;
+      final seen = _availableTeamsList.map((row) => row['id']).toSet();
+      for (final row in list.whereType<Envelope>()) {
+        final id = int.tryParse('${row['id']}');
+        if (id != null && id > 0 && seen.add(id)) {
+          _availableTeamsList.add({...row, 'id': id});
+        }
+      }
+      _currentAvailableTeamsPage++;
+    } catch (_) {
+      if (version == _browseVersion) {
+        _availableTeamsError = 'Could not load teams.';
+      }
     } finally {
-      if (isRefresh) {
+      if (version == _browseVersion && isRefresh) {
         _setFetchingAvailableTeams(false);
-      } else {
+      } else if (version == _browseVersion) {
         _setFetchingMoreAvailableTeams(false);
       }
     }
@@ -428,94 +446,61 @@ class HomeProvider extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>?> joinTeamRequest(int teamId) async {
-    clearMessages();
+    if (teamId <= 0 || !_joining.add(teamId)) return null;
     try {
-      final response = await UserApis().joinTeamRequest(teamId);
-
-      if (response != null && response['success'] == true) {
+      final response = await _teamRequest(
+        () => UserApis().joinTeamRequest(teamId),
+        created: true,
+      );
+      if (response['success'] == true) {
         _requestedTeamIds.add(teamId);
         notifyListeners();
       }
-
       return response;
-    } catch (e) {
-      _errorMessage = 'An error occurred: $e';
-      return null;
+    } finally {
+      _joining.remove(teamId);
     }
   }
+
+  final _joining = <int>{};
 
   // --- My Teams ---
-  bool _isFetchingMyTeams = false;
-  bool get isFetchingMyTeams => _isFetchingMyTeams;
-
-  List<Map<String, dynamic>> _myTeamsList = [];
-  List<Map<String, dynamic>> get myTeamsList => _myTeamsList;
-
-  int _currentMyTeamsPage = 1;
-  int _lastMyTeamsPage = 1;
-  bool _isFetchingMoreMyTeams = false;
-  bool get isFetchingMoreMyTeams => _isFetchingMoreMyTeams;
-
-  void _setFetchingMyTeams(bool value) {
-    _isFetchingMyTeams = value;
-    notifyListeners();
-  }
-
-  void _setFetchingMoreMyTeams(bool value) {
-    _isFetchingMoreMyTeams = value;
-    notifyListeners();
-  }
-
-  Future<void> fetchMyTeams({bool isRefresh = false}) async {
-    if (isRefresh) {
-      _currentMyTeamsPage = 1;
-      _setFetchingMyTeams(true);
-      _myTeamsList = [];
-    } else {
-      if (_currentMyTeamsPage > _lastMyTeamsPage || _isFetchingMoreMyTeams) {
-        return;
+  ApiPage<Envelope> teamResults() => ApiPage(
+    notifyListeners,
+    (page) async {
+      final response = await teamsPage(page, 20);
+      if (response['success'] != true) {
+        throw FormatException(responseError(response, 'Could not load teams.'));
       }
-      _setFetchingMoreMyTeams(true);
-    }
-    clearMessages();
-
-    try {
-      final response = await UserApis().getMyTeams(_currentMyTeamsPage, 20);
-
-      if (response != null && response['error'] != null) {
-        _errorMessage = response['error'];
-      } else if (response != null && response['success'] == true) {
-        final data = response['data'] as List<dynamic>?;
-        if (data != null) {
-          final mappedData = data
-              .map((e) => e as Map<String, dynamic>)
-              .toList();
-
-          if (isRefresh) {
-            _myTeamsList = mappedData;
-          } else {
-            _myTeamsList.addAll(mappedData);
-          }
-          _currentMyTeamsPage++;
-
-          final meta = response['meta'];
-          if (meta != null) {
-            _lastMyTeamsPage = meta['last_page'] ?? 1;
-          }
-        }
-      } else {
-        _errorMessage = response?['message'] ?? 'Failed to fetch my teams.';
-      }
-    } catch (e) {
-      _errorMessage = 'An error occurred: $e';
-    } finally {
-      if (isRefresh) {
-        _setFetchingMyTeams(false);
-      } else {
-        _setFetchingMoreMyTeams(false);
-      }
-    }
-  }
+      final meta = response['meta'];
+      return {if (meta is Envelope) ...meta, 'data': response['data']};
+    },
+    (row) {
+      final id = int.tryParse('${row['id']}');
+      if (id == null || id <= 0) return null;
+      return {
+        ...row,
+        'id': id,
+        for (final key in [
+          'sport',
+          'completion',
+          'players',
+          'members',
+          'captain',
+        ])
+          if (row[key] != null && row[key] is! Envelope) key: null,
+      };
+    },
+    (row) => row['id'],
+  );
+  late final _teamResults = teamResults();
+  bool get isFetchingMyTeams => _teamResults.isLoading;
+  bool get isFetchingMoreMyTeams => _teamResults.isFetchingMore;
+  List<Envelope> get myTeamsList => _teamResults.items;
+  bool get hasMoreMyTeams => _teamResults.hasMore;
+  String? get myTeamsError => _teamResults.error;
+  Future<void> fetchMyTeams({bool isRefresh = false}) =>
+      _teamResults.fetch(isRefresh: isRefresh);
 
   // --- Live Matches ---
   bool _isFetchingLiveMatches = false;
@@ -798,8 +783,8 @@ class HomeProvider extends ChangeNotifier {
       if (response != null && response['success'] == true) {
         return response; // Return the full response so we can use response['data']
       }
-    } catch (e) {
-      debugPrint('Error fetching live score in provider: $e');
+    } catch (_) {
+      _errorMessage = 'Could not load data. Please retry.';
     }
     return null;
   }
@@ -813,21 +798,202 @@ class HomeProvider extends ChangeNotifier {
 
   int _pendingInvitationsCount = 0;
   int get pendingInvitationsCount => _pendingInvitationsCount;
+  final playerPreview = BrowseResults();
+
+  Future<void> refreshPlayerPreview(int? sportId, Origin? origin) async {
+    playerPreview.reset();
+    if (sportId == null) {
+      notifyListeners();
+      return;
+    }
+    final request = playerPreview.fetch(
+      sport: sportId,
+      players: true,
+      origin: origin,
+    );
+    notifyListeners();
+    await request;
+    notifyListeners();
+  }
+
+  int _teamToken = 0, _teamPending = 0;
+  Future<Envelope> _teamRequest(
+    Future<dynamic> Function() send, {
+    bool created = false,
+  }) async {
+    final token = ++_teamToken;
+    _teamPending++;
+    clearMessages();
+    _setLoading(true);
+    try {
+      final response = await send();
+      if (response is Map && response['error'] != null) {
+        if (token == _teamToken) {
+          _errorMessage = responseError(response, 'Request failed.');
+        }
+      } else if (response is Envelope &&
+          response['success'] == true &&
+          (!created || response['httpStatus'] == 201)) {
+        if (token == _teamToken) {
+          _successMessage = cleanText(response['message']);
+        }
+        return response;
+      } else if (token == _teamToken) {
+        _errorMessage = responseError(response, 'Request failed.');
+      }
+      return {
+        'success': false,
+        'message': responseError(response, 'Request failed.'),
+        if (response is Map) ...{
+          'errors': response['errors'],
+          'httpStatus': response['httpStatus'],
+        },
+      };
+    } catch (_) {
+      const message = 'An unexpected error occurred. Please retry.';
+      if (token == _teamToken) _errorMessage = message;
+      return {'success': false, 'message': message};
+    } finally {
+      _setLoading(--_teamPending > 0);
+    }
+  }
+
+  Future<dynamic> getProfile() => _teamRequest(() => UserApis().getProfile());
+  Future<dynamic> teamsPage(int page, int perPage) =>
+      _teamRequest(() => UserApis().getMyTeams(page, perPage));
+  Future<dynamic> inviteTeamPlayer(int id, Map<String, dynamic> body) =>
+      _teamRequest(() => UserApis().inviteTeamPlayer(id, body), created: true);
+  Future<dynamic> getTeamDetails(int id) =>
+      _teamRequest(() => UserApis().getMyTeamDetails(id));
+  Future<dynamic> teamRoster(int id) =>
+      _teamRequest(() => UserApis().getTeamDetails(id));
+  Future<dynamic> teamPlayers(int id) =>
+      _teamRequest(() => UserApis().getTeamPlayers(id));
+  Future<dynamic> removeTeamPlayer(int id, int player) =>
+      _teamRequest(() => UserApis().removeTeamPlayer(id, player));
+  Future<dynamic> inviteTeamPlayersList(int id, List<dynamic> body) =>
+      _teamRequest(() => UserApis().inviteTeamPlayersList(id, body));
+  Future<dynamic> uploadTeamLogo(String path) =>
+      _teamRequest(() => UserApis().uploadProfileImage(path));
+  Future<dynamic> teamSports() => _teamRequest(() => UserApis().getSports());
+  Future<dynamic> invitationPage(int page, int perPage, String search) =>
+      UserApis().getInvitations(page, perPage, search);
+
+  int _inboxVersion = 0;
+  ApiPage<TeamInvitation> invitationResults(String Function() search) =>
+      ApiPage(
+        notifyListeners,
+        (page) async {
+          final query = search().trim();
+          final version = query.isEmpty ? ++_inboxVersion : _inboxVersion;
+          final response = await _teamRequest(
+            () => invitationPage(page, 10, query),
+          );
+          if (response['success'] != true) {
+            throw FormatException(
+              responseError(response, 'Could not load invitations.'),
+            );
+          }
+          final meta = response['meta'];
+          final data = response['data'];
+          final total = int.tryParse(
+            '${(meta is Map ? meta['total'] : null) ?? response['total']}',
+          );
+          if (query.isEmpty && version == _inboxVersion && data is List) {
+            if (total != null && total >= 0) {
+              _pendingInvitationsCount = total;
+            } else if (page == 1) {
+              _pendingInvitationsCount = data
+                  .whereType<Envelope>()
+                  .where((e) => (int.tryParse('${e['id']}') ?? 0) > 0)
+                  .length;
+            }
+          }
+          return {
+            if (meta is Envelope) ...meta,
+            if (total != null && total >= 0) 'total': total,
+            'data': data,
+          };
+        },
+        (row) {
+          final item = TeamInvitation.fromJson(row);
+          return item.id > 0 ? item : null;
+        },
+        (invite) => invite.id,
+      );
+
+  Future<dynamic> respondToJoinRequest(int id, bool accept) async {
+    if (id <= 0) return {'success': false, 'message': 'Invalid request.'};
+    return _teamRequest(
+      () => accept
+          ? UserApis().acceptCaptainJoinRequest(id)
+          : UserApis().rejectCaptainJoinRequest(id),
+    );
+  }
+
   int _pendingJoinRequestCount = 0;
   int get pendingJoinRequestCount => _pendingJoinRequestCount;
   int get attentionCount => _pendingInvitationsCount + _pendingJoinRequestCount;
-
-  Future<void> fetchCaptainJoinRequests() async {
-    try {
-      final response = await UserApis().getCaptainJoinRequests();
-      if (response is Map &&
-          response['success'] == true &&
-          response['data'] is List) {
-        _pendingJoinRequestCount = (response['data'] as List).length;
-        notifyListeners();
+  late final _requests = ApiPage<Envelope>(
+    notifyListeners,
+    (page) async {
+      final response = await _teamRequest(
+        () => UserApis().getCaptainJoinRequests(page: page == 1 ? null : page),
+      );
+      if (response['success'] != true) {
+        throw FormatException(
+          responseError(response, 'Could not load requests.'),
+        );
       }
-    } catch (_) {
-      // Keep the last known pending count on a transient failure.
+      final data = response['data'];
+      final nested = data is Envelope ? data : <String, dynamic>{};
+      final list = data is List ? data : nested['data'] ?? nested['requests'];
+      final meta = {
+        for (final source in [
+          response,
+          nested,
+          response['meta'],
+          nested['meta'],
+          nested['pagination'],
+        ])
+          if (source is Envelope)
+            for (final key in [
+              'current_page',
+              'last_page',
+              'total',
+              'next_page_url',
+            ])
+              if (source[key] != null) key: source[key],
+      };
+      return {...meta, 'data': list};
+    },
+    (row) {
+      if ((int.tryParse('${row['id']}') ?? 0) <= 0) return null;
+      return {
+        ...row,
+        'team': row['team'] is Envelope ? row['team'] : null,
+        'user': row['user'] is Envelope
+            ? {
+                ...row['user'] as Envelope,
+                'profile': row['user']['profile'] is Envelope
+                    ? row['user']['profile']
+                    : null,
+              }
+            : null,
+      };
+    },
+    (row) => row['id'].toString(),
+  );
+  bool get captainLoading => _requests.isLoading;
+  bool get captainLoadingMore => _requests.isFetchingMore;
+  bool get captainHasMore => _requests.loaded && _requests.hasMore;
+  String? get captainError => _requests.error;
+  List<Envelope> get captainRequests => _requests.items;
+  Future<void> fetchCaptainJoinRequests({bool isRefresh = true}) async {
+    await _requests.fetch(isRefresh: isRefresh);
+    if (_requests.error == null && !_requests.loading) {
+      _pendingJoinRequestCount = _requests.total ?? _requests.items.length;
+      notifyListeners();
     }
   }
 
@@ -863,34 +1029,37 @@ class HomeProvider extends ChangeNotifier {
       _setFetchingMoreInvitations(true);
     }
 
+    final version = ++_inboxVersion;
     try {
-      final response = await UserApis().getInvitations(
+      final response = await invitationPage(
         _currentInvitationsPage,
         perPage,
         search,
       );
-
+      if (version != _inboxVersion) return;
       if (response != null && response['success'] == true) {
         final data = response['data'];
         List<TeamInvitation> mapped = [];
         if (data is List) {
           mapped = data
-              .map(
-                (json) => TeamInvitation.fromJson(json as Map<String, dynamic>),
-              )
+              .whereType<Envelope>()
+              .map(TeamInvitation.fromJson)
+              .where((item) => item.id > 0)
               .toList();
         }
 
         final meta = response['meta'];
-        if (meta != null) {
-          _lastInvitationsPage = meta['last_page'] ?? 1;
+        if (meta is Map) {
+          _lastInvitationsPage = int.tryParse('${meta['last_page']}') ?? 1;
           if (meta['total'] != null) {
-            _pendingInvitationsCount = (meta['total'] as num).toInt();
+            _pendingInvitationsCount =
+                int.tryParse('${meta['total']}') ?? mapped.length;
           } else if (isRefresh) {
             _pendingInvitationsCount = mapped.length;
           }
         } else if (response['total'] != null) {
-          _pendingInvitationsCount = (response['total'] as num).toInt();
+          _pendingInvitationsCount =
+              int.tryParse('${response['total']}') ?? mapped.length;
         } else if (isRefresh) {
           _pendingInvitationsCount = mapped.length;
         }
@@ -902,8 +1071,8 @@ class HomeProvider extends ChangeNotifier {
         }
         _currentInvitationsPage++;
       }
-    } catch (e) {
-      debugPrint('Error fetching invitations: $e');
+    } catch (_) {
+      _errorMessage = 'Could not load data. Please retry.';
     } finally {
       if (isRefresh) {
         _setFetchingInvitations(false);
@@ -915,8 +1084,11 @@ class HomeProvider extends ChangeNotifier {
 
   Future<Map<String, dynamic>?> acceptInvitation(int id) async {
     try {
-      final response = await UserApis().acceptInvitation(id);
-      if (response != null && response['success'] == true) {
+      final response = await _teamRequest(
+        () => UserApis().acceptInvitation(id),
+      );
+      if (response['success'] == true) {
+        _inboxVersion++;
         _invitations.removeWhere((item) => item.id == id);
         if (_pendingInvitationsCount > 0) {
           _pendingInvitationsCount--;
@@ -925,15 +1097,17 @@ class HomeProvider extends ChangeNotifier {
       }
       return response;
     } catch (e) {
-      debugPrint('Error accepting invitation: $e');
       return null;
     }
   }
 
   Future<Map<String, dynamic>?> rejectInvitation(int id) async {
     try {
-      final response = await UserApis().rejectInvitation(id);
-      if (response != null && response['success'] == true) {
+      final response = await _teamRequest(
+        () => UserApis().rejectInvitation(id),
+      );
+      if (response['success'] == true) {
+        _inboxVersion++;
         _invitations.removeWhere((item) => item.id == id);
         if (_pendingInvitationsCount > 0) {
           _pendingInvitationsCount--;
@@ -942,12 +1116,12 @@ class HomeProvider extends ChangeNotifier {
       }
       return response;
     } catch (e) {
-      debugPrint('Error rejecting invitation: $e');
       return null;
     }
   }
 
   void clearInvitations() {
+    _inboxVersion++;
     _invitations.clear();
     _pendingInvitationsCount = 0;
     _currentInvitationsPage = 1;

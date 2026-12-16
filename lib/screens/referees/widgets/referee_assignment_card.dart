@@ -4,7 +4,11 @@ import '../../../core/constants/app_colors.dart';
 import '../../../models/referee_info.dart';
 
 class RefereeAssignmentCard extends StatelessWidget {
-  const RefereeAssignmentCard({super.key, required this.assignment, this.onTap});
+  const RefereeAssignmentCard({
+    super.key,
+    required this.assignment,
+    this.onTap,
+  });
 
   final RefereeAssignment assignment;
   final VoidCallback? onTap;
@@ -43,13 +47,17 @@ class RefereeAssignmentCard extends StatelessWidget {
                       Icon(
                         Icons.access_time_rounded,
                         size: 14,
-                        color: _upcoming ? const Color(0xFFFF8A4C) : AppColors.infoBlue,
+                        color: _upcoming
+                            ? const Color(0xFFFF8A4C)
+                            : AppColors.infoBlue,
                       ),
                       const SizedBox(width: 4),
                       Text(
                         _upcoming ? 'Upcoming' : 'Ongoing',
                         style: GoogleFonts.quicksand(
-                          color: _upcoming ? const Color(0xFFFF8A4C) : AppColors.infoBlue,
+                          color: _upcoming
+                              ? const Color(0xFFFF8A4C)
+                              : AppColors.infoBlue,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -61,7 +69,10 @@ class RefereeAssignmentCard extends StatelessWidget {
                     '${assignment.sport}  •  ${assignment.venue}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Row(
@@ -134,31 +145,48 @@ class RefereeOfficialCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '${official.sport}  •  ${official.experienceYears} yrs  •  ${official.level}',
-                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                    '${official.sport}  •  ${official.experienceYears ?? '—'} yrs  •  ${official.level}',
+                    style: GoogleFonts.quicksand(
+                      color: Colors.white54,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Icon(Icons.star_rounded, color: Color(0xFFE3A93D), size: 14),
+                      const Icon(
+                        Icons.star_rounded,
+                        color: Color(0xFFE3A93D),
+                        size: 14,
+                      ),
                       const SizedBox(width: 3),
                       Text(
-                        '${official.ratingDisplayLabel} (${official.reviewCount})  •  ${official.matches} ${official.matches == 1 ? 'match' : 'matches'}',
-                        style: GoogleFonts.quicksand(color: Colors.white70, fontSize: 12),
+                        '${official.ratingDisplayLabel} (${official.reviewCount ?? '—'})  •  ${official.matches ?? '—'} ${official.matches == 1 ? 'match' : 'matches'}',
+                        style: GoogleFonts.quicksand(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Icon(Icons.location_on_rounded, color: Color(0xFFE35A4A), size: 13),
+                      const Icon(
+                        Icons.location_on_rounded,
+                        color: Color(0xFFE35A4A),
+                        size: 13,
+                      ),
                       const SizedBox(width: 3),
                       Expanded(
                         child: Text(
                           official.distanceDisplayLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 12),
+                          style: GoogleFonts.quicksand(
+                            color: Colors.white54,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ],
@@ -176,15 +204,19 @@ class RefereeOfficialCard extends StatelessWidget {
                       width: 7,
                       height: 7,
                       decoration: BoxDecoration(
-                        color: official.available ? AppColors.mintGreen : Colors.white38,
+                        color: official.available == true
+                            ? AppColors.mintGreen
+                            : Colors.white38,
                         shape: BoxShape.circle,
                       ),
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      official.available ? 'Available' : 'Busy',
+                      official.availabilityLabel,
                       style: GoogleFonts.quicksand(
-                        color: official.available ? AppColors.mintGreen : Colors.white38,
+                        color: official.available == true
+                            ? AppColors.mintGreen
+                            : Colors.white38,
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -202,7 +234,10 @@ class RefereeOfficialCard extends StatelessWidget {
                 ),
                 Text(
                   official.feeSubtitle,
-                  style: GoogleFonts.quicksand(color: Colors.white38, fontSize: 11),
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white38,
+                    fontSize: 11,
+                  ),
                 ),
               ],
             ),

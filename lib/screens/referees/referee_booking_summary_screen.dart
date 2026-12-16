@@ -1,3 +1,6 @@
+import 'package:sporto/screens/referees/providers/referee_booking_provider.dart';
+import 'package:provider/provider.dart';
+import '../../models/booking_service.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/constants/app_colors.dart';
@@ -8,10 +11,78 @@ import 'widgets/referee_venue_card.dart';
 
 /// Confirm Booking (Quick Book, referee "To Be Assigned") or
 /// Booking Summary (Browse, a chosen referee). Both continue to Payment.
-class RefereeBookingSummaryScreen extends StatelessWidget {
+class RefereeBookingSummaryScreen extends StatefulWidget {
   const RefereeBookingSummaryScreen({super.key, required this.draft});
 
   final RefereeBookingDraft draft;
+
+  @override
+  State<RefereeBookingSummaryScreen> createState() => _SummaryState();
+}
+
+class _SummaryState extends State<RefereeBookingSummaryScreen> {
+  RefereeBookingDraft? _created;
+  bool _creating = false;
+  RefereeBookingDraft get draft => _created ?? widget.draft;
+
+  Future<void> _checkout() async {
+    if (_creating || (draft.booking == null && quote == null)) return;
+    setState(() => _creating = true);
+    try {
+      if (draft.booking == null) {
+        _created = await context.read<RefereeBookingProvider>().createBooking(
+          draft,
+        );
+        if (!mounted) return;
+        final created = _created?.booking;
+        if (created == null || !created.payable) {
+          throw const FormatException(
+            'Payment unavailable. Check My Bookings.',
+          );
+        }
+        if (!context.read<RefereeBookingProvider>().matchesQuote(
+          created,
+          quote!,
+        )) {
+          throw const FormatException(
+            'The price changed. Review the new amount before continuing.',
+          );
+        }
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => RefereePaymentScreen(draft: draft)),
+      );
+    } on FormatException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Json? quote;
+  String? quoteError;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && draft.booking == null) _quote();
+    });
+  }
+
+  Future<void> _quote() async {
+    setState(() => quoteError = null);
+    try {
+      final q = await context.read<RefereeBookingProvider>().readQuote(draft);
+      if (mounted) setState(() => quote = q);
+    } on FormatException catch (e) {
+      if (mounted) setState(() => quoteError = e.message);
+    }
+  }
 
   static const _pageBg = Color(0xFF0B0D12);
   static const _mint = Color(0xFF3DDC97);
@@ -23,7 +94,9 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
     final official = draft.official;
     final isQuick = draft.autoMatch || official == null;
     final booking = draft.booking;
-    final total = draft.totalAmountLabel;
+    String price(String key) => amount(quote?[key], quote?['currency']) ?? '—';
+    final total = booking?.totalAmountLabel ?? price('total_amount');
+    final ready = booking?.payable ?? (quote != null);
     final locationText = draft.venueSubtitle.isNotEmpty
         ? draft.venueSubtitle
         : (booking?.city?.isNotEmpty == true
@@ -123,7 +196,8 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                                 Expanded(
                                   child: _StatCell(
                                     label: 'Date',
-                                    value: booking?.formattedDateLabel ??
+                                    value:
+                                        booking?.formattedDateLabel ??
                                         draft.dateLabel,
                                   ),
                                 ),
@@ -131,7 +205,8 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                                 Expanded(
                                   child: _StatCell(
                                     label: 'Start Time',
-                                    value: booking?.formattedStartTimeLabel ??
+                                    value:
+                                        booking?.formattedStartTimeLabel ??
                                         draft.timeLabel,
                                   ),
                                 ),
@@ -139,7 +214,8 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                                 Expanded(
                                   child: _StatCell(
                                     label: 'Duration',
-                                    value: booking?.formattedDurationLabel ??
+                                    value:
+                                        booking?.formattedDurationLabel ??
                                         draft.durationLabel,
                                   ),
                                 ),
@@ -225,12 +301,12 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                         children: [
                           _PayRow(
                             'Referee Fee',
-                            draft.refereeFeeLabel,
+                            booking?.refereeFeeLabel ?? price('referee_fee'),
                           ),
                           const SizedBox(height: 10),
                           _PayRow(
                             'Platform Fee',
-                            draft.platformFeeLabel,
+                            booking?.platformFeeLabel ?? price('platform_fee'),
                           ),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 10),
@@ -239,7 +315,7 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
                           Row(
                             children: [
                               Text(
-                                'Total Paid',
+                                'Booking total',
                                 style: GoogleFonts.quicksand(
                                   color: Colors.white,
                                   fontSize: 15,
@@ -265,39 +341,50 @@ class RefereeBookingSummaryScreen extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
-                child: GestureDetector(
-                  onTap: () {
-                    draft.printBookingPayload();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => RefereePaymentScreen(draft: draft),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    height: 52,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      gradient: AppColors.bannerGradient,
-                      borderRadius: BorderRadius.circular(26),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF7A1E).withValues(alpha: 0.4),
-                          blurRadius: 22,
-                          offset: const Offset(0, 10),
+                child: !ready
+                    ? Center(
+                        child: quoteError != null
+                            ? TextButton(
+                                onPressed: _quote,
+                                child: Text('$quoteError · Retry'),
+                              )
+                            : booking == null
+                            ? const CircularProgressIndicator()
+                            : const Text(
+                                'Payment unavailable',
+                                style: TextStyle(color: Colors.white70),
+                              ),
+                      )
+                    : GestureDetector(
+                        onTap: _creating ? null : _checkout,
+                        child: Container(
+                          height: 52,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            gradient: AppColors.bannerGradient,
+                            borderRadius: BorderRadius.circular(26),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(
+                                  0xFFFF7A1E,
+                                ).withValues(alpha: 0.4),
+                                blurRadius: 22,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            _creating
+                                ? 'Preparing booking…'
+                                : 'Review payment · $total',
+                            style: GoogleFonts.quicksand(
+                              color: Colors.white,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ],
-                    ),
-                    child: Text(
-                      isQuick ? 'Proceed To Booking' : 'Confirm & Pay $total',
-                      style: GoogleFonts.quicksand(
-                        color: Colors.white,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                  ),
-                ),
               ),
             ],
           ),

@@ -1,6 +1,4 @@
-import 'dart:convert';
-import 'dart:developer' as developer;
-import 'package:flutter/foundation.dart';
+import 'booking_service.dart';
 import 'package:intl/intl.dart';
 
 enum RefereeBookingStatus { upcoming, ongoing }
@@ -182,17 +180,6 @@ class RefereeBookingDraft {
     return map;
   }
 
-  /// Pretty JSON of [toCreateBookingPayload].
-  String get bookingPayloadJson =>
-      const JsonEncoder.withIndent('  ').convert(toCreateBookingPayload());
-
-  /// Prints the formatted JSON payload to the IDE Debug Console.
-  void printBookingPayload() {
-    final jsonStr = bookingPayloadJson;
-    developer.log('\n$jsonStr', name: 'BOOKING_PAYLOAD');
-    debugPrint('BOOKING PAYLOAD:\n$jsonStr');
-  }
-
   // ---------- Schedule helpers ----------
 
   String get bookingTypeLabel => hourly ? 'Hourly' : 'Per Day';
@@ -314,9 +301,10 @@ class RefereeBookingReceipt {
     this.extensionOfBookingId,
     this.earningStatus,
     this.earningWalletTransactionId,
+    this.earningRecordId,
     this.displayStatus,
     this.sessionStatus,
-    this.sessionOtp,
+    this.serviceData = const {},
     this.sessionTossVerifiedAt,
     this.sessionStartedAt,
     this.sessionEndedAt,
@@ -345,10 +333,7 @@ class RefereeBookingReceipt {
     this.paymentRecordId,
     this.paymentMethod,
     this.paymentProvider,
-    this.gatewayPaymentId,
-    this.gatewayTransactionId,
     this.paymentReference,
-    this.idempotencyKey,
     this.failureReason,
     this.verifiedAt,
     this.refundedAt,
@@ -388,11 +373,21 @@ class RefereeBookingReceipt {
   final int? extensionOfBookingId;
   final String? earningStatus;
   final int? earningWalletTransactionId;
+  final int? earningRecordId;
   final String paymentStatus;
   final String bookingStatus;
   final String? displayStatus;
   final String? sessionStatus;
-  final String? sessionOtp;
+  final Json serviceData;
+  BookingGroup get group => BookingGroup(obj(serviceData['booking_group']));
+  bool get payable =>
+      bookingStatus == 'PENDING_PAYMENT' &&
+      {'PENDING', 'FAILED'}.contains(paymentStatus) &&
+      field(serviceData['currency']) != null &&
+      ['referee_fee', 'platform_fee', 'total_amount'].every((k) {
+        final value = num.tryParse(field(serviceData[k]) ?? '');
+        return value != null && value.isFinite && value >= 0;
+      });
   final DateTime? sessionTossVerifiedAt;
   final DateTime? sessionStartedAt;
   final DateTime? sessionEndedAt;
@@ -423,18 +418,15 @@ class RefereeBookingReceipt {
   final int? paymentRecordId;
   final String? paymentMethod;
   final String? paymentProvider;
-  final String? gatewayPaymentId;
-  final String? gatewayTransactionId;
   final String? paymentReference;
-  final String? idempotencyKey;
   final String? failureReason;
   final DateTime? verifiedAt;
   final DateTime? refundedAt;
 
   static String _money(dynamic value, String currency) {
     final amount = num.tryParse(value?.toString() ?? '');
-    if (amount == null) {
-      return '0';
+    if (amount == null || !amount.isFinite) {
+      return '—';
     }
     return NumberFormat.currency(
       locale: 'en_IN',
@@ -445,7 +437,7 @@ class RefereeBookingReceipt {
 
   static String? _optionalMoney(dynamic value, String currency) {
     final amount = num.tryParse(value?.toString() ?? '');
-    if (amount == null) return null;
+    if (amount == null || !amount.isFinite) return null;
     return NumberFormat.currency(
       locale: 'en_IN',
       symbol: currency == 'INR' ? '₹' : '$currency ',
@@ -454,8 +446,7 @@ class RefereeBookingReceipt {
   }
 
   static String? _nonEmpty(dynamic value) {
-    final s = value?.toString().trim();
-    return (s != null && s.isNotEmpty && s != 'null') ? s : null;
+    return field(value);
   }
 
   /// Human-readable status text, e.g. `"PENDING_PAYMENT"` → `"PENDING PAYMENT"`.
@@ -466,6 +457,11 @@ class RefereeBookingReceipt {
 
   /// `"2026-11-16"` → `"16 Nov 2026"`.
   String? get formattedDateLabel {
+    if (scheduledStartAt != null) {
+      return DateFormat(
+        'dd MMM yyyy',
+      ).format(zoned(scheduledStartAt!, timezone));
+    }
     final raw = bookingDate;
     if (raw == null) return null;
     final parsed = DateTime.tryParse(raw);
@@ -475,6 +471,9 @@ class RefereeBookingReceipt {
 
   /// `"10:00"` → `"10:00 AM"`.
   String? get formattedStartTimeLabel {
+    if (scheduledStartAt != null) {
+      return DateFormat('h:mm a').format(zoned(scheduledStartAt!, timezone));
+    }
     final raw = startTime;
     if (raw == null) return null;
     final parts = raw.split(':');
@@ -512,8 +511,12 @@ class RefereeBookingReceipt {
 
   /// Formatted scheduled window in local time, e.g. `"16 Nov 2026, 10:00 AM – 12:00 PM"`.
   String? get formattedScheduledWindow {
-    final start = scheduledStartAt?.toLocal();
-    final end = scheduledEndAt?.toLocal();
+    final start = scheduledStartAt == null
+        ? null
+        : zoned(scheduledStartAt!, timezone);
+    final end = scheduledEndAt == null
+        ? null
+        : zoned(scheduledEndAt!, timezone);
     if (start == null && end == null) return null;
     final dateFmt = DateFormat('dd MMM yyyy');
     final timeFmt = DateFormat('h:mm a');
@@ -568,17 +571,20 @@ class RefereeBookingReceipt {
         ? Map<String, dynamic>.from(rawJson['booking'] as Map)
         : rawJson;
 
-    final id = int.tryParse(
-      (json['id'] ?? json['booking_id'] ?? payment?['referee_booking_id'])
-              ?.toString() ??
-          '',
-    );
-    final number = json['booking_number']?.toString().trim() ?? '';
-    if (id == null || id <= 0 || number.isEmpty) {
+    final id = validId(json['id'] ?? json['booking_id']);
+    final number = field(json['booking_number']) ?? '#$id';
+    if (id == null ||
+        (json['extension_of_booking_id'] != null &&
+            validId(json['extension_of_booking_id']) == null) ||
+        (json['booking_id'] != null && validId(json['booking_id']) != id) ||
+        (json['booking_source'] != null && json['booking_source'] != 'USER')) {
       throw const FormatException('Booking response is incomplete.');
     }
     final currency =
         _nonEmpty(json['currency'] ?? payment?['currency']) ?? 'INR';
+    final unassigned =
+        json['booking_method'] == 'QUICK' &&
+        validId(json['confirmed_referee_id']) == null;
     final bookedBy = json['booked_by'] is Map
         ? Map<String, dynamic>.from(json['booked_by'] as Map)
         : null;
@@ -639,23 +645,19 @@ class RefereeBookingReceipt {
         json['extension_of_booking_id']?.toString() ?? '',
       ),
       earningStatus: _nonEmpty(json['earning_status']),
-      earningWalletTransactionId: int.tryParse(
-        json['earning_wallet_transaction_id']?.toString() ?? '',
+      earningWalletTransactionId: validId(
+        json['earning_wallet_transaction_id'],
       ),
+      earningRecordId: validId(json['earning_record_id']),
       paymentStatus:
           _nonEmpty(json['payment_status'] ?? payment?['payment_status']) ??
-          'PENDING',
-      bookingStatus:
-          _nonEmpty(json['booking_status']) ??
-          _nonEmpty(json['display_status']) ??
-          'PENDING_PAYMENT',
+          'UNKNOWN',
+      bookingStatus: _nonEmpty(json['booking_status']) ?? 'UNKNOWN',
       displayStatus:
           _nonEmpty(json['display_status']) ??
           _nonEmpty(json['booking_status']),
       sessionStatus: _nonEmpty(json['session_status']),
-      sessionOtp: _nonEmpty(
-        json['session_otp'] ?? json['start_session_otp'] ?? json['otp'],
-      ),
+      serviceData: publicBookingFields(json),
       sessionTossVerifiedAt: DateTime.tryParse(
         json['session_toss_verified_at']?.toString() ?? '',
       ),
@@ -667,9 +669,7 @@ class RefereeBookingReceipt {
       ),
       matchId: int.tryParse(json['match_id']?.toString() ?? ''),
       cancellationReason: _nonEmpty(json['cancellation_reason']),
-      bookedByUserId: int.tryParse(
-        json['booked_by_user_id']?.toString() ?? '',
-      ),
+      bookedByUserId: int.tryParse(json['booked_by_user_id']?.toString() ?? ''),
       bookedById: int.tryParse(
         (bookedBy?['id'] ??
                     json['booked_by_user_id'] ??
@@ -679,15 +679,20 @@ class RefereeBookingReceipt {
       ),
       bookedByName: _nonEmpty(bookedBy?['display_name']),
       bookedByPhoto: _nonEmpty(bookedBy?['profile_photo']),
-      refereeAssignmentPending: json['referee_assignment_pending'] == true,
+      refereeAssignmentPending:
+          unassigned || json['referee_assignment_pending'] == true,
       selectedRefereeId: int.tryParse(
         json['selected_referee_id']?.toString() ?? '',
       ),
       confirmedRefereeId: int.tryParse(
         json['confirmed_referee_id']?.toString() ?? '',
       ),
-      selectedRefereeName: _nonEmpty(json['selected_referee_name']),
-      selectedRefereePhoto: _nonEmpty(json['selected_referee_photo']),
+      selectedRefereeName: unassigned
+          ? null
+          : _nonEmpty(json['selected_referee_name']),
+      selectedRefereePhoto: unassigned
+          ? null
+          : _nonEmpty(json['selected_referee_photo']),
       refereeId: int.tryParse(
         (json['referee_id'] ??
                     json['confirmed_referee_id'] ??
@@ -695,12 +700,12 @@ class RefereeBookingReceipt {
                 ?.toString() ??
             '',
       ),
-      refereeName: _nonEmpty(
-        json['referee_name'] ?? json['selected_referee_name'],
-      ),
-      refereePhoto: _nonEmpty(
-        json['referee_photo'] ?? json['selected_referee_photo'],
-      ),
+      refereeName: unassigned
+          ? null
+          : _nonEmpty(json['referee_name'] ?? json['selected_referee_name']),
+      refereePhoto: unassigned
+          ? null
+          : _nonEmpty(json['referee_photo'] ?? json['selected_referee_photo']),
       bookingDate: _nonEmpty(json['booking_date']),
       startTime: _nonEmpty(json['start_time']),
       scheduledStartAt: DateTime.tryParse(
@@ -716,18 +721,7 @@ class RefereeBookingReceipt {
       paymentRecordId: int.tryParse(payment?['id']?.toString() ?? ''),
       paymentMethod: _nonEmpty(payment?['payment_method']),
       paymentProvider: _nonEmpty(payment?['payment_provider']),
-      gatewayPaymentId: _nonEmpty(
-        payment?['gateway_payment_id'] ??
-            payment?['payment_id'] ??
-            rawJson['payment_id'],
-      ),
-      gatewayTransactionId: _nonEmpty(
-        payment?['gateway_transaction_id'] ??
-            payment?['transaction_id'] ??
-            rawJson['transaction_id'],
-      ),
       paymentReference: _nonEmpty(payment?['payment_reference']),
-      idempotencyKey: _nonEmpty(payment?['idempotency_key']),
       failureReason: _nonEmpty(payment?['failure_reason']),
       verifiedAt: DateTime.tryParse(payment?['verified_at']?.toString() ?? ''),
       refundedAt: DateTime.tryParse(payment?['refunded_at']?.toString() ?? ''),
@@ -775,9 +769,9 @@ class RefereeOfficial {
     required this.rating,
     required this.matches,
     required this.feePerMatchLabel,
-    this.available = true,
+    this.available,
     this.photoUrl,
-    this.distanceKm = 0,
+    this.distanceKm,
     this.nullableDistanceKm,
     this.nullableRating,
     this.preferredCity,
@@ -805,23 +799,23 @@ class RefereeOfficial {
     this.feeSubtitle = '',
     this.sportsList = const [],
     this.about = 'Not found',
-    this.hourlyFeeLabel = '0',
-    this.dailyFeeLabel = '0',
-    this.reviewCount = 0,
+    this.hourlyFeeLabel = '—',
+    this.dailyFeeLabel = '—',
+    this.reviewCount,
     this.reviews = const [],
   });
 
   final int id;
   final String name;
   final String sport;
-  final int experienceYears;
+  final int? experienceYears;
   final String level;
-  final double rating;
-  final int matches;
+  final double? rating;
+  final int? matches;
   final String feePerMatchLabel;
-  final bool available;
+  final bool? available;
   final String? photoUrl;
-  final double distanceKm;
+  final double? distanceKm;
   final double? nullableDistanceKm;
   final double? nullableRating;
   final String? preferredCity;
@@ -851,34 +845,26 @@ class RefereeOfficial {
   final String about;
   final String hourlyFeeLabel;
   final String dailyFeeLabel;
-  final int reviewCount;
+  final int? reviewCount;
   final List<RefereeReview> reviews;
 
-  /// Rating display string (`"4.8"` when rated, `"0"` when null).
-  String get ratingDisplayLabel {
-    if (nullableRating != null) return nullableRating!.toStringAsFixed(1);
-    if (rating > 0) return rating.toStringAsFixed(1);
-    return '0';
-  }
-
-  /// Distance/city label for list cards (`"3.6 km"` or `"0 km • Hyderabad"`).
-  String get distanceDisplayLabel {
-    final distText = nullableDistanceKm != null
-        ? '${nullableDistanceKm!.toStringAsFixed(1)} km'
-        : '0 km';
-    final cityText = (preferredCity != null && preferredCity!.isNotEmpty)
-        ? preferredCity!
-        : 'Not found';
-    return '$distText  •  $cityText';
-  }
-
-  /// Compact value for the distance stat box on `RefereeDetailScreen`.
+  String get ratingDisplayLabel =>
+      (nullableRating ?? rating)?.toStringAsFixed(1) ?? '—';
+  String get availabilityLabel => available == null
+      ? 'No data'
+      : available!
+      ? 'Available'
+      : 'Busy';
   String get shortDistanceLabel {
-    if (nullableDistanceKm != null) {
-      return '${nullableDistanceKm!.toStringAsFixed(1)} km';
-    }
-    return '0 km';
+    final km = nullableDistanceKm ?? distanceKm;
+    return km == null ? '—' : '${km.toStringAsFixed(1)} km';
   }
+
+  String get distanceDisplayLabel => [
+    if (shortDistanceLabel != '—') shortDistanceLabel,
+    if (_str(preferredCity) != null) preferredCity!,
+    if (shortDistanceLabel == '—' && _str(preferredCity) == null) '—',
+  ].join('  •  ');
 
   /// Subtitle for the distance stat box on `RefereeDetailScreen`.
   String get distanceStatSubtitle => 'Distance';
@@ -890,7 +876,7 @@ class RefereeOfficial {
 
   static String? _money(dynamic value, String currency) {
     final amount = num.tryParse(value?.toString() ?? '');
-    if (amount == null) return null;
+    if (amount == null || !amount.isFinite) return null;
     return NumberFormat.currency(
       locale: 'en_IN',
       symbol: currency == 'INR' ? '₹' : '$currency ',
@@ -908,7 +894,7 @@ class RefereeOfficial {
     final id = int.tryParse(
       (json['referee_id'] ?? json['id'])?.toString() ?? '',
     );
-    if (id == null) return null;
+    if (id == null || id <= 0) return null;
 
     final price = json['price'] is Map
         ? Map<String, dynamic>.from(json['price'] as Map)
@@ -935,17 +921,24 @@ class RefereeOfficial {
         ? sportsNames.join(', ')
         : (_str(json['sport_name']) ?? fallbackSport);
 
-    final expYears =
-        int.tryParse(json['experience_years']?.toString() ?? '') ?? 0;
-    final distKm = double.tryParse(json['distance_km']?.toString() ?? '');
-    final ratingAvg = double.tryParse(
-      json['rating_average']?.toString() ?? '',
-    );
-    final revCount =
-        int.tryParse(json['reviews_count']?.toString() ?? '') ?? 0;
-    final matchesCount =
-        int.tryParse(json['matches_handled_count']?.toString() ?? '') ?? 0;
-    final available = json['available'] != false;
+    int? count(String key) {
+      final n = int.tryParse('${json[key]}');
+      return n != null && n >= 0 ? n : null;
+    }
+
+    double? metric(String key) {
+      final n = double.tryParse('${json[key]}');
+      return n != null && n.isFinite && n >= 0 ? n : null;
+    }
+
+    final expYears = count('experience_years');
+    final distKm = metric('distance_km');
+    final ratingAvg = metric('rating_average');
+    final revCount = count('reviews_count');
+    final matchesCount = count('matches_handled_count');
+    final available = json['available'] is bool
+        ? json['available'] as bool
+        : null;
     final prefCity = _str(json['preferred_city']);
     final locBasis = _str(json['location_basis']);
     final scope = _str(json['rate_scope'] ?? snapshot?['scope']);
@@ -970,8 +963,8 @@ class RefereeOfficial {
       currency,
     );
 
-    final hourlyLabel = unitLabel ?? '0';
-    final dailyLabel = dailyBaseLabel ?? '0';
+    final hourlyLabel = unitLabel ?? '—';
+    final dailyLabel = dailyBaseLabel ?? '—';
 
     String subtitle = '';
     if (durationMinutes != null && durationMinutes > 0) {
@@ -992,14 +985,14 @@ class RefereeOfficial {
       sportsList: sportsNames,
       experienceYears: expYears,
       level: levelLabel,
-      rating: ratingAvg ?? 0.0,
+      rating: ratingAvg,
       nullableRating: ratingAvg,
       matches: matchesCount,
-      feePerMatchLabel: refFeeLabel ?? unitLabel ?? '0',
+      feePerMatchLabel: refFeeLabel ?? unitLabel ?? '—',
       feeSubtitle: subtitle,
       available: available,
       photoUrl: _str(json['profile_photo'] ?? json['photo_url']),
-      distanceKm: distKm ?? 0.0,
+      distanceKm: distKm,
       nullableDistanceKm: distKm,
       preferredCity: prefCity,
       locationBasis: locBasis,
@@ -1111,7 +1104,11 @@ class LastAssignedReferee {
     if (raw is! Map) return null;
     final json = Map<String, dynamic>.from(raw);
     final assignmentId = _int(json['assignment_id'] ?? json['id']);
-    if (assignmentId == null) return null;
+    if (assignmentId == null ||
+        assignmentId <= 0 ||
+        (json['booking_source'] != null && json['booking_source'] != 'USER')) {
+      return null;
+    }
     return LastAssignedReferee(
       assignmentId: assignmentId,
       refereeId: _int(json['referee_id']),
@@ -1123,7 +1120,7 @@ class LastAssignedReferee {
       lastAssignedAt: _date(json['last_assigned_at']),
       acceptedAt: _date(json['accepted_at']),
       rejectedAt: _date(json['rejected_at']),
-      bookingId: _int(json['booking_id']),
+      bookingId: validId(json['booking_id']),
       bookingNumber: _str(json['booking_number']),
       bookingMethod: _str(json['booking_method']),
       bookingType: _str(json['booking_type']),

@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/widgets/glass_back_button.dart';
-import '../../../models/profile_info.dart';
+import '../../playground/marketplace.dart' show Sport;
 import '../../team/create_team_screen.dart';
 import '../../team/widgets/add_player_sheet.dart';
 import 'team_history_screen.dart';
 import 'widgets/my_team_card.dart';
 import '../widgets/profile_sport_chips.dart';
-import '../../../core/apiServices/user_api.dart';
-import 'dart:developer';
+import 'package:provider/provider.dart';
+import '../../home/providers/home_provider.dart';
 
 /// Profile → My Teams: sport filter, complete squads, and action-required teams.
 class MyTeamsScreen extends StatefulWidget {
@@ -21,23 +21,40 @@ class MyTeamsScreen extends StatefulWidget {
 
 class _MyTeamsScreenState extends State<MyTeamsScreen> {
   int _selectedSport = 0;
-  static const _filters = [
+  List<(IconData, String)> get _filters => [
     (Icons.all_inclusive_rounded, 'All'),
-    ...dummyProfileSports,
+    for (final sport in Sport.parse(context.read<HomeProvider>().sportsList))
+      (
+        switch (sport.name.toLowerCase()) {
+          'cricket' => Icons.sports_cricket_rounded,
+          'football' => Icons.sports_soccer_rounded,
+          'badminton' => Icons.sports_tennis_rounded,
+          _ => Icons.sports_rounded,
+        },
+        sport.name,
+      ),
   ];
-  String get _sportLabel => _filters[_selectedSport].$2;
+  String get _sportLabel {
+    final filters = _filters;
+    return _selectedSport < filters.length ? filters[_selectedSport].$2 : 'All';
+  }
 
   final ScrollController _scrollController = ScrollController();
-  final List<Map<String, dynamic>> _allTeams = [];
-  bool _isLoading = true;
-  bool _isFetchingMore = false;
-  int _currentPage = 1;
-  int _lastPage = 1;
+  late final _results = context.read<HomeProvider>().teamResults();
+  List<Map<String, dynamic>> get _allTeams => _results.items;
+  bool _submitting = false;
+  bool get _isLoading => _submitting || !_results.loaded || _results.isLoading;
+  bool get _isFetchingMore => _results.isFetchingMore;
 
   @override
   void initState() {
     super.initState();
-    _fetchTeams();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<HomeProvider>().fetchSports();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchTeams();
+    });
     _scrollController.addListener(_onScroll);
   }
 
@@ -48,62 +65,40 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
-      if (!_isLoading && !_isFetchingMore && _currentPage < _lastPage) {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
+      if (!_isLoading &&
+          !_isFetchingMore &&
+          _results.hasMore &&
+          _results.error == null) {
         _fetchTeams(isRefresh: false);
       }
     }
   }
 
-  Future<void> _fetchTeams({bool isRefresh = true}) async {
-    if (isRefresh) {
-      setState(() {
-        _isLoading = true;
-        _currentPage = 1;
-      });
-    } else {
-      setState(() => _isFetchingMore = true);
-    }
-
-    try {
-      final response = await UserApis().getMyTeams(_currentPage, 20);
-      if (response != null && response['success'] == true) {
-        final data = response['data'] as List<dynamic>?;
-        if (data != null) {
-          final mappedData = data.map((e) => e as Map<String, dynamic>).toList();
-
-          setState(() {
-            if (isRefresh) _allTeams.clear();
-            _allTeams.addAll(mappedData);
-            _currentPage++;
-            _lastPage = response['meta']?['last_page'] ?? 1;
-          });
-        }
-      }
-    } catch (e) {
-      log('Error fetching teams: $e');
-    } finally {
-      setState(() {
-        _isLoading = false;
-        _isFetchingMore = false;
-      });
-    }
-  }
-
+  Future<void> _fetchTeams({bool isRefresh = true}) =>
+      _results.fetch(isRefresh: isRefresh);
   List<Map<String, dynamic>> get _teamsForSport {
-    if (_sportLabel == 'All') return _allTeams;
+    final selected = _sportLabel;
+    if (selected == 'All') return _allTeams;
     return _allTeams.where((team) {
       final sport = team['sport']?['name']?.toString() ?? '';
-      return sport == _sportLabel;
+      return sport == selected;
     }).toList();
   }
 
-  List<Map<String, dynamic>> get _complete => _teamsForSport.where((t) => t['completion']?['is_complete'] == true).toList();
-  List<Map<String, dynamic>> get _incomplete => _teamsForSport.where((t) => t['completion']?['is_complete'] != true).toList();
+  List<Map<String, dynamic>> get _complete => _teamsForSport
+      .where((t) => t['completion']?['is_complete'] == true)
+      .toList();
+  List<Map<String, dynamic>> get _incomplete => _teamsForSport
+      .where((t) => t['completion']?['is_complete'] != true)
+      .toList();
 
   Future<void> _openCreate({String? name}) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => CreateTeamScreen(initialTeamName: name ?? '')),
+      MaterialPageRoute(
+        builder: (_) => CreateTeamScreen(initialTeamName: name ?? ''),
+      ),
     );
     if (mounted) {
       _fetchTeams(isRefresh: true);
@@ -125,19 +120,26 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
     );
   }
 
-  Future<void> _submitCompletePlayer(int teamId, String name, String phone) async {
-    setState(() => _isLoading = true);
+  Future<void> _submitCompletePlayer(
+    int teamId,
+    String name,
+    String phone,
+  ) async {
+    setState(() => _submitting = true);
     try {
-      final response = await UserApis().inviteTeamPlayer(teamId, {
-        "mobile_number": phone,
-        "country_code": "+91",
-        "name": name,
-      });
+      final response = await context.read<HomeProvider>().inviteTeamPlayer(
+        teamId,
+        {"mobile_number": phone, "country_code": "+91", "name": name},
+      );
 
       if (response != null && response['success'] == true) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(response['message'] ?? 'Player invited successfully.')),
+            SnackBar(
+              content: Text(
+                response['message'] ?? 'Player invited successfully.',
+              ),
+            ),
           );
         }
         await _fetchTeams(isRefresh: true);
@@ -152,21 +154,22 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() => _submitting = false);
       }
     }
   }
 
   void _openHistory(Map<String, dynamic> team) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => TeamHistoryScreen(team: team)),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => TeamHistoryScreen(team: team)));
   }
 
   void _showTeamMenu(Map<String, dynamic> team) {
     final completion = team['completion'] ?? {};
     final showCompleteButton = completion['action'] == 'COMPLETE_TEAM';
-    final actionLabel = completion['action_label']?.toString() ?? 'Complete Team';
+    final actionLabel =
+        completion['action_label']?.toString() ?? 'Complete Team';
     final teamName = team['team_name']?.toString() ?? '';
     showModalBottomSheet<void>(
       context: context,
@@ -182,8 +185,14 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
-                  leading: const Icon(Icons.edit_outlined, color: Colors.white70),
-                  title: const Text('Edit team', style: TextStyle(color: Colors.white)),
+                  leading: const Icon(
+                    Icons.edit_outlined,
+                    color: Colors.white70,
+                  ),
+                  title: const Text(
+                    'Edit team',
+                    style: TextStyle(color: Colors.white),
+                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     _openCreate(name: teamName);
@@ -191,8 +200,14 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                 ),
                 if (showCompleteButton)
                   ListTile(
-                    leading: const Icon(Icons.group_add_outlined, color: AppColors.mintGreen),
-                    title: Text(actionLabel, style: const TextStyle(color: Colors.white)),
+                    leading: const Icon(
+                      Icons.group_add_outlined,
+                      color: AppColors.mintGreen,
+                    ),
+                    title: Text(
+                      actionLabel,
+                      style: const TextStyle(color: Colors.white),
+                    ),
                     onTap: () {
                       Navigator.pop(ctx);
                       _completeTeam(team);
@@ -208,13 +223,16 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<HomeProvider>();
     final complete = _complete;
     final incomplete = _incomplete;
 
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
-        decoration: const BoxDecoration(gradient: AppColors.authBackgroundGradient),
+        decoration: const BoxDecoration(
+          gradient: AppColors.authBackgroundGradient,
+        ),
         child: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -238,16 +256,25 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                     GestureDetector(
                       onTap: () => _openCreate(),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.mintGreen.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.mintGreen.withValues(alpha: 0.55)),
+                          border: Border.all(
+                            color: AppColors.mintGreen.withValues(alpha: 0.55),
+                          ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.add_rounded, color: AppColors.mintGreen, size: 16),
+                            const Icon(
+                              Icons.add_rounded,
+                              color: AppColors.mintGreen,
+                              size: 16,
+                            ),
                             const SizedBox(width: 4),
                             Text(
                               'Create team',
@@ -271,76 +298,96 @@ class _MyTeamsScreenState extends State<MyTeamsScreen> {
                   sports: _filters,
                   selectedIndex: _selectedSport,
                   onSelect: (index) => setState(() => _selectedSport = index),
-                  ),
                 ),
-                const SizedBox(height: 8),
-                if (_isLoading)
-                  const Expanded(child: Center(child: CircularProgressIndicator()))
-                else
-                  Expanded(
-                    child: RefreshIndicator(
-                      onRefresh: () async => _fetchTeams(isRefresh: true),
-                      color: AppColors.mintGreen,
-                      backgroundColor: const Color(0xFF161A24),
-                      child: complete.isEmpty && incomplete.isEmpty
-                          ? ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              children: [
-                                SizedBox(height: MediaQuery.of(context).size.height * 0.3),
-                                Center(
-                                  child: Text(
-                                    'No $_sportLabel teams yet.\nTap Create team to start one.',
-                                    textAlign: TextAlign.center,
-                                    style: GoogleFonts.quicksand(color: Colors.white54, fontSize: 14, height: 1.5),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              controller: _scrollController,
-                              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                            children: [
-                              for (final team in complete) ...[
-                            MyTeamCard(
-                              team: team,
-                              onTap: () => _openHistory(team),
-                              onMenu: () => _showTeamMenu(team),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          if (incomplete.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              'Action Required',
-                              style: GoogleFonts.quicksand(
-                                color: Colors.white54,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            for (final team in incomplete) ...[
-                              MyTeamCard(
-                                team: team,
-                                onTap: () => _openHistory(team),
-                                onComplete: () => _completeTeam(team),
-                                onMenu: () => _showTeamMenu(team),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                          ],
-                          if (_isFetchingMore)
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 20),
-                              child: Center(child: CircularProgressIndicator()),
-                            ),
-                        ],
-                      ),
+              ),
+              const SizedBox(height: 8),
+              if (_results.error != null && _allTeams.isEmpty)
+                Expanded(
+                  child: Center(
+                    child: TextButton(
+                      onPressed: () => _fetchTeams(),
+                      child: Text('${_results.error} Retry'),
                     ),
                   ),
-              ],
-            ),
+                )
+              else if (_isLoading)
+                const Expanded(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () async => _fetchTeams(isRefresh: true),
+                    color: AppColors.mintGreen,
+                    backgroundColor: const Color(0xFF161A24),
+                    child: complete.isEmpty && incomplete.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              SizedBox(
+                                height:
+                                    MediaQuery.of(context).size.height * 0.3,
+                              ),
+                              Center(
+                                child: Text(
+                                  'No $_sportLabel teams yet.\nTap Create team to start one.',
+                                  textAlign: TextAlign.center,
+                                  style: GoogleFonts.quicksand(
+                                    color: Colors.white54,
+                                    fontSize: 14,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            controller: _scrollController,
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                            children: [
+                              for (final team in complete) ...[
+                                MyTeamCard(
+                                  team: team,
+                                  onTap: () => _openHistory(team),
+                                  onMenu: () => _showTeamMenu(team),
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              if (incomplete.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Action Required',
+                                  style: GoogleFonts.quicksand(
+                                    color: Colors.white54,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                for (final team in incomplete) ...[
+                                  MyTeamCard(
+                                    team: team,
+                                    onTap: () => _openHistory(team),
+                                    onComplete: () => _completeTeam(team),
+                                    onMenu: () => _showTeamMenu(team),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                              ],
+                              if (_isFetchingMore)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 20),
+                                  child: Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,3 +1,4 @@
+import '../../../core/providers/api_state.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
@@ -12,7 +13,9 @@ class PermissionProvider extends ChangeNotifier {
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
-  Future<bool> requestPermissionsAndLocation({LocationProvider? locationProvider}) async {
+  Future<bool> requestPermissionsAndLocation({
+    LocationProvider? locationProvider,
+  }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -24,7 +27,8 @@ class PermissionProvider extends ChangeNotifier {
       // 2. Request Location Permission
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        _errorMessage = 'Location services are disabled. Please enable them in settings.';
+        _errorMessage =
+            'Location services are disabled. Please enable them in settings.';
         _isLoading = false;
         notifyListeners();
         return false;
@@ -34,15 +38,17 @@ class PermissionProvider extends ChangeNotifier {
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
         if (permission == LocationPermission.denied) {
-          _errorMessage = 'Location permissions are denied. We need it to find nearby tournaments.';
+          _errorMessage =
+              'Location permissions are denied. We need it to find nearby tournaments.';
           _isLoading = false;
           notifyListeners();
           return false;
         }
       }
-      
+
       if (permission == LocationPermission.deniedForever) {
-        _errorMessage = 'Location permissions are permanently denied. Please enable them in app settings.';
+        _errorMessage =
+            'Location permissions are permanently denied. Please enable them in app settings.';
         _isLoading = false;
         notifyListeners();
         return false;
@@ -50,39 +56,42 @@ class PermissionProvider extends ChangeNotifier {
 
       // 3. Fetch Location
       Position position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
       );
 
       // 4. Update API
       final params = {
         "latitude": position.latitude,
-        "longitude": position.longitude
+        "longitude": position.longitude,
       };
 
       final response = await UserApis().updateLatLong(params);
 
-      if (response != null && (response['success'] == true || response['details'] != null)) {
+      if (response['error'] == null && response['success'] == true) {
         // Reverse Geocode
         String address = "Unknown Location";
         try {
-          List<Placemark> placemarks = await Geocoding().placemarkFromCoordinates(position.latitude, position.longitude);
+          List<Placemark> placemarks = await Geocoding()
+              .placemarkFromCoordinates(position.latitude, position.longitude);
           if (placemarks.isNotEmpty) {
             Placemark place = placemarks.first;
             String subLocality = place.subLocality ?? '';
             String locality = place.locality ?? '';
             String adminArea = place.administrativeArea ?? '';
-            
+
             List<String> parts = [];
             if (subLocality.isNotEmpty) parts.add(subLocality);
             if (locality.isNotEmpty) parts.add(locality);
             if (parts.isEmpty && adminArea.isNotEmpty) parts.add(adminArea);
-            
+
             if (parts.isNotEmpty) {
               address = parts.join(", ");
             }
           }
         } catch (e) {
-          debugPrint("Geocoding error: $e");
+          // Keep the coordinates when the address is unavailable.
         }
 
         locationProvider?.setLocation(position, address);
@@ -91,13 +100,16 @@ class PermissionProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       } else {
-        _errorMessage = response?['message'] ?? response?['error'] ?? 'Failed to update location on server.';
+        _errorMessage = responseError(
+          response,
+          'Failed to update location on server.',
+        );
         _isLoading = false;
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _errorMessage = 'Failed to fetch location: $e';
+      _errorMessage = 'Failed to fetch location.';
       _isLoading = false;
       notifyListeners();
       return false;

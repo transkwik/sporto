@@ -1,9 +1,10 @@
-import 'dart:developer';
+import '../../core/providers/api_state.dart';
+import 'package:sporto/screens/referees/providers/referee_booking_provider.dart';
+import 'package:provider/provider.dart';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sporto/screens/referees/referee_sport_location_screen.dart';
-import '../../core/apiServices/user_api.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
 import '../../models/referee_info.dart';
@@ -29,19 +30,7 @@ class _BookingTab {
   final Color color;
 }
 
-/// Bookings loaded for one filter (with pagination state).
-class _FilterState {
-  final List<RefereeBookingReceipt> items = [];
-  int page = 0;
-  bool hasMore = true;
-  bool loading = false;
-  bool loaded = false;
-  String? error;
-}
-
 class _RefereeHubScreenState extends State<RefereeHubScreen> {
-  static const int _perPage = 20;
-
   static const _tabs = [
     _BookingTab('all', 'All', AppColors.mintGreen),
     _BookingTab('upcoming', 'Upcoming', AppColors.mintGreen),
@@ -51,30 +40,33 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
   ];
 
   final ScrollController _scrollController = ScrollController();
-  final Map<String, _FilterState> _states = {
-    for (final t in _tabs) t.filter: _FilterState(),
+  late final _provider = context.read<RefereeBookingProvider>();
+  late final _states = {
+    for (final tab in _tabs) tab.filter: _provider.bookings(tab.filter),
   };
-
-  /// `data.counts` from the API, e.g. {all: 9, upcoming: 2, ...}.
-  Map<String, int> _counts = {};
+  late final _preview = _provider.assigned(limit: 3);
   int _tab = 0;
-
-  // Last Assigned preview (first 3 from `referee-booking/last-assigned`).
-  static const int _lastAssignedPreview = 3;
-  List<LastAssignedReferee> _lastAssigned = [];
-  int _lastAssignedTotal = 0;
-  bool _lastAssignedLoading = false;
-  bool _lastAssignedLoaded = false;
-  String? _lastAssignedError;
-
   String get _filter => _tabs[_tab].filter;
-  _FilterState get _current => _states[_filter]!;
+  ApiPage<RefereeBookingReceipt> get _current => _states[_filter]!;
+  Map<String, int> get _counts => {
+    for (final entry in _states.entries)
+      if (entry.value.total != null) entry.key: entry.value.total!,
+    for (final state in _states.values) ...state.counts,
+    ..._current.counts,
+  };
+  List<LastAssignedReferee> get _lastAssigned =>
+      _preview.items.take(3).toList();
+  int get _lastAssignedTotal => _preview.total ?? _lastAssigned.length;
+  bool get _lastAssignedLoading => _preview.loading;
+  bool get _lastAssignedLoaded => _preview.loaded;
+  String? get _lastAssignedError => _preview.error;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _load(refresh: true);
       _loadLastAssigned();
     });
@@ -92,100 +84,9 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
     if (pos.pixels >= pos.maxScrollExtent - 200) _load();
   }
 
-  static int _toInt(dynamic v, [int fallback = 0]) =>
-      int.tryParse(v?.toString() ?? '') ?? fallback;
-
-  static String _errorFrom(dynamic response) {
-    if (response is Map) {
-      final msg = (response['message'] ?? response['error'])?.toString().trim();
-      if (msg != null && msg.isNotEmpty) return msg;
-    }
-    return 'Could not load your bookings. Please try again.';
-  }
-
-  /// Loads the next page for the selected tab, or the first page when
-  /// [refresh] is true (pull-to-refresh / first open / after a new booking).
-  Future<void> _load({bool refresh = false}) async {
-    final filter = _filter;
-    final state = _states[filter]!;
-    if (state.loading) return;
-    if (!refresh && (!state.hasMore || !state.loaded)) return;
-
-    setState(() {
-      state.loading = true;
-      if (refresh) state.error = null;
-    });
-
-    final nextPage = refresh ? 1 : state.page + 1;
-    try {
-      final response = await UserApis().getRefereeBookings(
-        filter: filter,
-        page: nextPage,
-        perPage: _perPage,
-      );
-      if (!mounted) return;
-
-      if (response is! Map || response['success'] != true) {
-        setState(() {
-          state.error = _errorFrom(response);
-          state.loading = false;
-          state.loaded = true;
-        });
-        return;
-      }
-
-      final data = response['data'] is Map
-          ? Map<String, dynamic>.from(response['data'] as Map)
-          : <String, dynamic>{};
-      final rawList = data['data'] is List ? data['data'] as List : const [];
-
-      final parsed = <RefereeBookingReceipt>[];
-      for (final item in rawList) {
-        if (item is! Map) continue;
-        try {
-          parsed.add(
-            RefereeBookingReceipt.fromJson(Map<String, dynamic>.from(item)),
-          );
-        } catch (e) {
-          log('Skipped invalid referee booking: $e', name: 'REFEREE_BOOKINGS');
-        }
-      }
-
-      final counts = data['counts'];
-      final currentPage = _toInt(data['current_page'], nextPage);
-      final lastPage = _toInt(data['last_page'], currentPage);
-
-      setState(() {
-        if (counts is Map) {
-          _counts = {
-            for (final e in counts.entries)
-              e.key.toString(): _toInt(e.value),
-          };
-        } else if (data['total'] != null) {
-          _counts[filter] = _toInt(data['total']);
-        }
-        if (refresh) state.items.clear();
-        // Avoid duplicates if the list shifted between pages.
-        final ids = state.items.map((b) => b.id).toSet();
-        state.items.addAll(parsed.where((b) => ids.add(b.id)));
-        state.page = currentPage;
-        state.hasMore =
-            data['next_page_url'] != null && currentPage < lastPage;
-        state.error = null;
-        state.loading = false;
-        state.loaded = true;
-      });
-    } catch (e) {
-      log('Referee bookings error: $e', name: 'REFEREE_BOOKINGS');
-      if (!mounted) return;
-      setState(() {
-        state.error = 'Could not load your bookings. Please try again.';
-        state.loading = false;
-        state.loaded = true;
-      });
-    }
-  }
-
+  Future<void> _load({bool refresh = false}) =>
+      _current.fetch(isRefresh: refresh);
+  Future<void> _loadLastAssigned() => _preview.fetch(isRefresh: true);
   void _selectTab(int index) {
     if (index == _tab) return;
     setState(() => _tab = index);
@@ -195,62 +96,9 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
   /// Refreshes every tab that was already opened, starting with the current one.
   Future<void> _refreshAll() async {
     for (final entry in _states.entries) {
-      if (entry.key != _filter && entry.value.loaded) {
-        entry.value
-          ..items.clear()
-          ..page = 0
-          ..hasMore = true
-          ..loaded = false;
-      }
+      if (entry.key != _filter) entry.value.reset();
     }
     await Future.wait([_load(refresh: true), _loadLastAssigned()]);
-  }
-
-  /// Loads page 1 of last-assigned and keeps the first [_lastAssignedPreview].
-  Future<void> _loadLastAssigned() async {
-    if (_lastAssignedLoading) return;
-    setState(() {
-      _lastAssignedLoading = true;
-      _lastAssignedError = null;
-    });
-    try {
-      final response = await UserApis().getLastAssignedReferees(
-        page: 1,
-        perPage: _lastAssignedPreview,
-      );
-      if (!mounted) return;
-      if (response is! Map || response['success'] != true) {
-        setState(() {
-          _lastAssignedError = _errorFrom(response);
-          _lastAssignedLoading = false;
-          _lastAssignedLoaded = true;
-        });
-        return;
-      }
-      final data = response['data'] is Map
-          ? Map<String, dynamic>.from(response['data'] as Map)
-          : <String, dynamic>{};
-      final rawList = data['data'] is List ? data['data'] as List : const [];
-      final parsed = rawList
-          .map(LastAssignedReferee.tryParse)
-          .whereType<LastAssignedReferee>()
-          .take(_lastAssignedPreview)
-          .toList();
-      setState(() {
-        _lastAssigned = parsed;
-        _lastAssignedTotal = _toInt(data['total'], parsed.length);
-        _lastAssignedLoading = false;
-        _lastAssignedLoaded = true;
-      });
-    } catch (e) {
-      log('Last assigned error: $e', name: 'LAST_ASSIGNED');
-      if (!mounted) return;
-      setState(() {
-        _lastAssignedError = 'Could not load referees. Please try again.';
-        _lastAssignedLoading = false;
-        _lastAssignedLoaded = true;
-      });
-    }
   }
 
   Future<void> _openLastAssignedAll() async {
@@ -268,6 +116,7 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<RefereeBookingProvider>();
     return Scaffold(
       backgroundColor: AppColors.authBackgroundBottom,
       body: Container(
@@ -432,7 +281,7 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
     );
   }
 
-  Widget _bookingsBody(_FilterState state) {
+  Widget _bookingsBody(ApiPage<RefereeBookingReceipt> state) {
     // First load for this tab.
     if (!state.loaded || (state.loading && state.items.isEmpty)) {
       return const Padding(
@@ -456,11 +305,7 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
         padding: const EdgeInsets.symmetric(vertical: 20),
         child: Column(
           children: [
-            const Icon(
-              Icons.wifi_off_rounded,
-              color: Colors.white38,
-              size: 28,
-            ),
+            const Icon(Icons.wifi_off_rounded, color: Colors.white38, size: 28),
             const SizedBox(height: 8),
             Text(
               state.error!,
@@ -512,31 +357,69 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
             const SizedBox(height: 2),
             Text(
               'Pull down to refresh.',
-              style: GoogleFonts.quicksand(color: Colors.white30, fontSize: 11.5),
+              style: GoogleFonts.quicksand(
+                color: Colors.white30,
+                fontSize: 11.5,
+              ),
             ),
           ],
         ),
       );
     }
 
+    final groups = <int, List<RefereeBookingReceipt>>{};
+    for (final b in state.items) {
+      (groups[b.group.id ?? b.extensionOfBookingId ?? b.id] ??= []).add(b);
+    }
+    Widget card(RefereeBookingReceipt b) => RefereeBookingCard(
+      booking: b,
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                RefereeBookingDetailsScreen(bookingId: b.id, initialBooking: b),
+          ),
+        );
+        if (mounted) await _refreshAll();
+      },
+    );
     return Column(
       children: [
-        ...state.items.map(
-          (b) => RefereeBookingCard(
-            booking: b,
-            onTap: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => RefereeBookingDetailsScreen(
-                    bookingId: b.bookingId ?? b.id,
-                    initialBooking: b,
+        for (final entry in groups.entries)
+          if (entry.value.length == 1 &&
+              entry.value.first.extensionOfBookingId == null &&
+              entry.value.first.group.extensions.isEmpty)
+            card(entry.value.first)
+          else
+            ExpansionTile(
+              key: PageStorageKey('$_filter-${entry.key}'),
+              initiallyExpanded: true,
+              title: Text(
+                'Booking #${entry.key}',
+                style: const TextStyle(color: Colors.white),
+              ),
+              subtitle: Text(
+                [
+                  if (entry.value.first.group.minutes != null)
+                    '${entry.value.first.group.minutes} min confirmed',
+                  if (entry.value.first.group.active != null)
+                    'Active #${entry.value.first.group.active}',
+                ].join(' · '),
+                style: const TextStyle(color: Colors.white70),
+              ),
+              children: [
+                for (final b in entry.value) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${b.extensionOfBookingId == null ? 'Original' : 'Extension'} #${b.id} · ${b.paymentStatus}',
+                      style: const TextStyle(color: Colors.white70),
+                    ),
                   ),
-                ),
-              );
-              if (mounted) _load(refresh: true);
-            },
-          ),
-        ),
+                  card(b),
+                ],
+              ],
+            ),
         if (state.loading)
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
@@ -586,23 +469,23 @@ class _RefereeHubScreenState extends State<RefereeHubScreen> {
           GestureDetector(
             onTap: _openLastAssignedAll,
             child: Row(
-            children: [
-              Text(
-                'View all',
-                style: GoogleFonts.quicksand(
-                  color: AppColors.infoBlue,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
+              children: [
+                Text(
+                  'View all',
+                  style: GoogleFonts.quicksand(
+                    color: AppColors.infoBlue,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.infoBlue,
-                size: 18,
-              ),
-            ],
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.infoBlue,
+                  size: 18,
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

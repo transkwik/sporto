@@ -1,6 +1,8 @@
+import 'screens/playground/providers/marketplace_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
+import 'package:sporto/screens/referees/providers/referee_booking_provider.dart';
 import 'package:sizer/sizer.dart';
 import 'package:sporto/screens/auth/providers/auth_provider.dart';
 import 'package:sporto/screens/onboarding/providers/profile_provider.dart';
@@ -30,6 +32,8 @@ void main() async {
         ChangeNotifierProvider(create: (_) => PermissionProvider()),
         ChangeNotifierProvider(create: (_) => LocationProvider()),
         ChangeNotifierProvider(create: (_) => HomeProvider()),
+        ChangeNotifierProvider(create: (_) => MarketplaceProvider()),
+        ChangeNotifierProvider(create: (_) => RefereeBookingProvider()),
         ChangeNotifierProvider(create: (_) => MyPrizesProvider()),
         ChangeNotifierProvider(create: (_) => PrizeDistributionProvider()),
         ChangeNotifierProvider(create: (_) => WalletProvider()),

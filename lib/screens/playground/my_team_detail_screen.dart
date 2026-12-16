@@ -1,7 +1,10 @@
+import 'package:sporto/screens/playground/marketplace.dart'
+    show activeRosterCount;
+import 'package:provider/provider.dart';
+import '../home/providers/home_provider.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/glass_back_button.dart';
-import '../../core/apiServices/user_api.dart';
 
 class MyTeamDetailScreen extends StatefulWidget {
   final int teamId;
@@ -20,7 +23,9 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchDetails();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchDetails();
+    });
   }
 
   Future<void> _fetchDetails() async {
@@ -30,19 +35,27 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
     });
 
     try {
-      final response = await UserApis().getMyTeamDetails(widget.teamId);
-      if (response != null && response['success'] == true) {
+      final response = await context.read<HomeProvider>().getTeamDetails(
+        widget.teamId,
+      );
+      if (!mounted) return;
+      if (response != null &&
+          response['success'] == true &&
+          response['data'] is Map<String, dynamic> &&
+          (response['data'] as Map).isNotEmpty) {
         setState(() {
           _teamDetails = response['data'];
           _isLoading = false;
         });
       } else {
         setState(() {
-          _errorMessage = response?['message'] ?? 'Failed to load team details.';
+          _errorMessage =
+              response?['message'] ?? 'Failed to load team details.';
           _isLoading = false;
         });
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'An error occurred: $e';
         _isLoading = false;
@@ -81,33 +94,40 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
               ),
               Expanded(
                 child: _isLoading
-                    ? const Center(child: CircularProgressIndicator(color: AppColors.mintGreen))
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.mintGreen,
+                        ),
+                      )
                     : _errorMessage != null
-                        ? Center(
-                            child: Text(
-                              _errorMessage!,
-                              style: const TextStyle(color: Colors.redAccent, fontSize: 14),
-                            ),
-                          )
-                        : _teamDetails == null
-                            ? const Center(
-                                child: Text(
-                                  'Team details not found.',
-                                  style: TextStyle(color: Colors.white54, fontSize: 14),
-                                ),
-                              )
-                            : ListView(
-                                padding: const EdgeInsets.all(20),
-                                children: [
-                                  _buildHeaderCard(),
-                                  const SizedBox(height: 20),
-                                  _buildCaptainCard(),
-                                  const SizedBox(height: 20),
-                                  _buildSportRulesCard(),
-                                  const SizedBox(height: 20),
-                                  _buildPlayersList(),
-                                ],
-                              ),
+                    ? Center(
+                        child: Text(
+                          _errorMessage!,
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            fontSize: 14,
+                          ),
+                        ),
+                      )
+                    : _teamDetails == null
+                    ? const Center(
+                        child: Text(
+                          'Team details not found.',
+                          style: TextStyle(color: Colors.white54, fontSize: 14),
+                        ),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.all(20),
+                        children: [
+                          _buildHeaderCard(),
+                          const SizedBox(height: 20),
+                          _buildCaptainCard(),
+                          const SizedBox(height: 20),
+                          _buildSportRulesCard(),
+                          const SizedBox(height: 20),
+                          _buildPlayersList(),
+                        ],
+                      ),
               ),
             ],
           ),
@@ -120,8 +140,7 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
     final teamName = _teamDetails?['team_name'] ?? 'Unknown Team';
     final sportName = _teamDetails?['sport']?['name'] ?? 'Unknown Sport';
     final city = _teamDetails?['city'] ?? 'Unknown City';
-    final totalPlayers = _teamDetails?['total_players']?.toString() ?? '0';
-    final currentCount = _teamDetails?['members']?['current_count']?.toString() ?? '0';
+    final currentCount = activeRosterCount(_teamDetails ?? {}) ?? '—';
     final code = _teamDetails?['code'] ?? 'N/A';
 
     return Container(
@@ -146,7 +165,7 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
                 ),
               ),
               Text(
-                '$currentCount/$totalPlayers Players',
+                '$currentCount Players',
                 style: const TextStyle(
                   color: AppColors.mintGreen,
                   fontSize: 13,
@@ -167,7 +186,11 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
           const SizedBox(height: 8),
           Row(
             children: [
-              const Icon(Icons.location_on_outlined, color: Colors.white54, size: 14),
+              const Icon(
+                Icons.location_on_outlined,
+                color: Colors.white54,
+                size: 14,
+              ),
               const SizedBox(width: 4),
               Text(
                 city,
@@ -235,10 +258,7 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
                   const SizedBox(height: 2),
                   Text(
                     mobile,
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 12,
-                    ),
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
               ),
@@ -286,7 +306,11 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
                   ),
                   Text(
                     value,
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ],
               ),
@@ -298,7 +322,9 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
   }
 
   Widget _buildPlayersList() {
-    final players = (_teamDetails?['team_players'] ?? _teamDetails?['roster']) as List<dynamic>?;
+    final players =
+        (_teamDetails?['team_players'] ?? _teamDetails?['roster'])
+            as List<dynamic>?;
     if (players == null || players.isEmpty) return const SizedBox.shrink();
 
     return Container(
@@ -328,7 +354,11 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
               padding: const EdgeInsets.only(bottom: 8.0),
               child: Row(
                 children: [
-                  const Icon(Icons.person_outline, color: Colors.white54, size: 16),
+                  const Icon(
+                    Icons.person_outline,
+                    color: Colors.white54,
+                    size: 16,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     name,
@@ -337,15 +367,24 @@ class _MyTeamDetailScreenState extends State<MyTeamDetailScreen> {
                   if (isCaptain) ...[
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.amberAccent.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: AppColors.amberAccent.withValues(alpha: 0.3)),
+                        border: Border.all(
+                          color: AppColors.amberAccent.withValues(alpha: 0.3),
+                        ),
                       ),
                       child: const Text(
                         'C',
-                        style: TextStyle(color: AppColors.amberAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          color: AppColors.amberAccent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ],
